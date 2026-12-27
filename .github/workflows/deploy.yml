@@ -1,0 +1,17 @@
+# Placeholder for the Hostinger VPS deployment phase. It runs only when started manually
+# and fails on purpose until the deployment steps are written.
+name: Deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Deployment is not configured yet."
+          exit 1

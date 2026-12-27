@@ -1,0 +1,60 @@
+import { LoadingScreen } from '../components/common/LoadingScreen.jsx';
+import { PATHS } from '../constants/paths.js';
+import { ROLES } from '../constants/roles.js';
+import { AuthLayout } from '../layouts/AuthLayout.jsx';
+import { DashboardLayout } from '../layouts/DashboardLayout.jsx';
+import { PublicLayout } from '../layouts/PublicLayout.jsx';
+import { ErrorPage } from '../pages/errors/ErrorPage.jsx';
+import { NotFoundPage } from '../pages/errors/NotFoundPage.jsx';
+import { UnauthorizedPage } from '../pages/errors/UnauthorizedPage.jsx';
+import { ProtectedRoute } from './ProtectedRoute.jsx';
+
+/** Loads a page in its own chunk, so visitors do not download the dashboards. */
+const page = (load) => async () => ({ Component: (await load()).default });
+
+const dashboard = (path, title, role, load) => ({
+  path,
+  element: <ProtectedRoute allowedRoles={[role]} />,
+  children: [
+    {
+      element: <DashboardLayout title={title} homePath={path} />,
+      children: [{ index: true, lazy: page(load) }],
+    },
+  ],
+});
+
+export const routes = [
+  {
+    errorElement: <ErrorPage />,
+    hydrateFallbackElement: <LoadingScreen />,
+    children: [
+      {
+        element: <PublicLayout />,
+        children: [
+          { path: PATHS.HOME, lazy: page(() => import('../pages/public/HomePage.jsx')) },
+          { path: PATHS.UNAUTHORIZED, element: <UnauthorizedPage /> },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
+      {
+        element: <AuthLayout />,
+        children: [
+          { path: PATHS.LOGIN, lazy: page(() => import('../pages/auth/LoginPage.jsx')) },
+          { path: PATHS.REGISTER, lazy: page(() => import('../pages/auth/RegisterPage.jsx')) },
+        ],
+      },
+      dashboard(PATHS.ADMIN, 'Super Admin', ROLES.SUPER_ADMIN, () =>
+        import('../pages/admin/AdminDashboardPage.jsx'),
+      ),
+      dashboard(PATHS.PARTNER, 'Travel Partner', ROLES.TRAVEL_PARTNER, () =>
+        import('../pages/partner/PartnerDashboardPage.jsx'),
+      ),
+      dashboard(PATHS.CUSTOMER, 'Customer', ROLES.CUSTOMER, () =>
+        import('../pages/customer/CustomerDashboardPage.jsx'),
+      ),
+      dashboard(PATHS.STAFF, 'Staff', ROLES.STAFF, () =>
+        import('../pages/staff/StaffDashboardPage.jsx'),
+      ),
+    ],
+  },
+];

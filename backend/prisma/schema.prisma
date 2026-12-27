@@ -1,0 +1,10 @@
+// Models are added in the database phase.
+// The connection URL is supplied by prisma.config.js (CLI) and src/config/database.js (runtime).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}

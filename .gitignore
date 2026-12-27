@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+
+# Environment files (templates are committed)
+.env
+.env.*
+!.env.example
+
+# Build and test output
+dist/
+build/
+coverage/
+.vite/
+.cache/
+*.tsbuildinfo
+
+# Logs
+logs/
+*.log
+
+# Private documents and uploads - must never be committed
+/backend/storage/
+uploads/
+
+# Database dumps and backups
+backups/
+*.sql.gz
+*.dump
+
+# Credentials and keys
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+service-account*.json
+secrets/
+
+# Tooling, editor and OS
+.pm2/
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
