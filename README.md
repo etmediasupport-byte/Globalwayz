@@ -1,0 +1,101 @@
+# Globalwayz
+
+Visa Application Management Platform. One React application serves the public website and all four
+dashboards (Super Admin, Staff, Travel Partner, Customer), backed by one Express API.
+
+**Status:** Phase 01 (project initialization) complete. There is no database schema, authentication
+or business functionality yet.
+
+## Requirements
+
+- Node.js 24.15 or later
+- MySQL 8 (from the database phase onwards)
+
+## Getting started
+
+```bash
+npm install
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
+npm run dev
+```
+
+| Service  | URL                                   |
+| -------- | ------------------------------------- |
+| Frontend | http://localhost:5173                 |
+| API      | http://localhost:5000/api/v1          |
+| Health   | http://localhost:5000/api/v1/health   |
+
+## Commands (run from the root)
+
+| Command                          | Purpose                                     |
+| -------------------------------- | ------------------------------------------- |
+| `npm run dev`                    | Run frontend and backend with reload        |
+| `npm run build`                  | Build the frontend into `frontend/dist`     |
+| `npm start`                      | Start the API without reload                |
+| `npm run lint`                   | Lint both applications                      |
+| `npm test`                       | Test both applications                      |
+| `npm run db:validate -w backend` | Validate the Prisma schema                  |
+| `npm run db:generate -w backend` | Generate Prisma Client after schema changes |
+
+This is an npm workspace: there is one lockfile, and one `npm install` at the root covers both
+applications. Add a package with `npm install <name> -w frontend` or `-w backend`.
+
+## Architecture
+
+### Backend
+
+Each folder in `backend/src/modules` will contain:
+
+| File                     | Responsibility                                         |
+| ------------------------ | ------------------------------------------------------ |
+| `<module>.routes.js`     | Endpoints and middleware                               |
+| `<module>.controller.js` | HTTP input and output                                  |
+| `<module>.service.js`    | Business rules                                         |
+| `<module>.repository.js` | Prisma queries, the only layer that uses the database  |
+| `<module>.validation.js` | Zod schemas                                            |
+
+Mount module routers in `backend/src/routes/index.js`. A protected route looks like this:
+
+```js
+router.post(
+  '/',
+  authenticate,
+  authorizeRoles(ROLES.TRAVEL_PARTNER),
+  validate({ body: createOrderSchema }),
+  createOrder, // reads req.validated.body
+);
+```
+
+Failures return `{ success: false, code, message, details? }`. Throw `AppError` for expected errors;
+anything else is logged and returned as a generic 500.
+
+### Security rules
+
+- `authenticate` and the Socket.IO server reject everything until authentication is implemented.
+- Frontend route guards are for navigation only. The API must authorize every request.
+- **Partner isolation:** partner-facing repository functions must take `partnerId` from `req.user`
+  and filter by it. Never accept it from the request.
+- **Documents:** uploads go to `STORAGE_ROOT/private` under random names. Serve them only through an
+  authorized endpoint, never through Nginx, `frontend/public` or `express.static`.
+- Auth tokens belong in HTTP-only cookies (`backend/src/config/cookies.js`), not in browser storage.
+- Every `VITE_` variable is public.
+
+### Prisma version
+
+`prisma`, `@prisma/client` and `@prisma/adapter-mariadb` are pinned to the same 7.x version.
+At setup time the `prisma` 8 CLI listed only PostgreSQL targets and had no matching client release.
+Check MySQL support before upgrading, and upgrade all three together.
+
+## Deployment preparation (Hostinger VPS)
+
+Nothing is deployed. These are prepared for that phase:
+
+- `backend/ecosystem.config.cjs`: PM2 process
+- `backend/scripts/nginx/globalwayz.conf.example`: HTTPS, static frontend, API and WebSocket proxy
+- `backend/scripts/backup-database.sh`: database backup with retention
+- `.github/workflows/ci.yml`: lint, schema validation, tests and build
+- `.github/workflows/deploy.yml`: manual placeholder that fails until it is configured
+
+In production set `NODE_ENV=production`, `TRUST_PROXY=1`, `CORS_ORIGINS=https://<domain>` and a
+`STORAGE_ROOT` outside the repository.
