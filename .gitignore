@@ -1,10 +1,9 @@
 # Dependencies
 node_modules/
 
-# Environment files (templates are committed)
+# Environment files
 .env
 .env.*
-!.env.example
 
 # Build and test output
 dist/

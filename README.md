@@ -15,10 +15,21 @@ or business functionality yet.
 
 ```bash
 npm install
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env
 npm run dev
 ```
+
+### Environment variables
+
+Settings live in `backend/.env` and `frontend/.env`. Neither is committed, so create them on each new
+machine or server. The backend has local defaults for everything except `DATABASE_URL`. The frontend
+needs both values locally; without them it expects the API on its own domain.
+
+| File            | Variables                                                                       |
+| --------------- | ------------------------------------------------------------------------------- |
+| `backend/.env`  | `NODE_ENV`, `PORT`, `CORS_ORIGINS`, `TRUST_PROXY`, `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `STORAGE_ROOT`, `MAX_UPLOAD_MB`, `DATABASE_URL`, `DATABASE_POOL_SIZE` |
+| `frontend/.env` | `VITE_API_BASE_URL` (local: `http://localhost:5000/api/v1`), `VITE_SOCKET_URL` (local: `http://localhost:5000`) |
+
+### Local URLs
 
 | Service  | URL                                   |
 | -------- | ------------------------------------- |
