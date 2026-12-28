@@ -1,23 +1,22 @@
-import { Link, Outlet } from 'react-router-dom';
-import { PATHS } from '../constants/paths.js';
+import { Outlet, ScrollRestoration } from 'react-router-dom';
+import { PublicFooter } from './PublicFooter.jsx';
+import { PublicHeader } from './PublicHeader.jsx';
 
 export function PublicLayout() {
   return (
-    <div className="flex min-h-screen flex-col bg-white text-slate-800">
-      <header className="border-b border-slate-200">
-        <nav className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-          <Link to={PATHS.HOME} className="text-lg font-semibold">
-            Globalwayz
-          </Link>
-          <div className="flex gap-4">
-            <Link to={PATHS.LOGIN}>Login</Link>
-            <Link to={PATHS.REGISTER}>Register</Link>
-          </div>
-        </nav>
-      </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4">
+    <div className="flex min-h-screen flex-col">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-white focus:p-4"
+      >
+        Skip to content
+      </a>
+      <PublicHeader />
+      <main id="main" className="flex-1">
         <Outlet />
       </main>
+      <PublicFooter />
+      <ScrollRestoration />
     </div>
   );
 }

@@ -1,1 +1,73 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/red-hat-display/wght.css';
+@import '@fontsource-variable/red-hat-text/wght.css';
+@import '@fontsource-variable/red-hat-mono/wght.css';
+
+/* Brand colours. Secondary (gold) is too light for text on white: use it for fills and lines. */
+:root {
+  --primary: #003366;
+  --secondary: #c49124;
+  --accent: #a8b8c8;
+  --dark: #00254d;
+  --background: #ffffff;
+}
+
+@theme inline {
+  --color-primary: var(--primary);
+  --color-secondary: var(--secondary);
+  --color-accent: var(--accent);
+  --color-dark: var(--dark);
+  --color-background: var(--background);
+  --color-muted: color-mix(in srgb, var(--dark) 78%, var(--background));
+  --color-mist: color-mix(in srgb, var(--accent) 18%, var(--background));
+
+  --font-sans: 'Red Hat Text Variable', system-ui, sans-serif;
+  --font-display: 'Red Hat Display Variable', system-ui, sans-serif;
+  --font-mono: 'Red Hat Mono Variable', ui-monospace, monospace;
+
+  --animate-draw: draw 1.4s cubic-bezier(0.3, 0, 0.2, 1) both;
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@layer base {
+  html {
+    scroll-padding-top: 6rem;
+  }
+
+  body {
+    background: var(--background);
+    color: var(--dark);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--secondary);
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}

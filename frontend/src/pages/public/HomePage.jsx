@@ -1,13 +1,17 @@
-import { ApiStatus } from '../../components/common/ApiStatus.jsx';
-import { PlaceholderPage } from '../../components/common/PlaceholderPage.jsx';
+import { DocumentsSection } from './home/DocumentsSection.jsx';
+import { HeroSection } from './home/HeroSection.jsx';
+import { PartnersSection } from './home/PartnersSection.jsx';
+import { QuestionsSection } from './home/QuestionsSection.jsx';
+import { StepsSection } from './home/StepsSection.jsx';
 
 export default function HomePage() {
   return (
-    <PlaceholderPage
-      title="Globalwayz"
-      description="Visa Application Management Platform. The public website will be built in a later phase."
-    >
-      <ApiStatus />
-    </PlaceholderPage>
+    <>
+      <HeroSection />
+      <StepsSection />
+      <DocumentsSection />
+      <PartnersSection />
+      <QuestionsSection />
+    </>
   );
 }
