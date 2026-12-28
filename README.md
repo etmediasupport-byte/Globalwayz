@@ -8,7 +8,7 @@ or business functionality yet.
 
 ## Requirements
 
-- Node.js 24.15 or later
+- Node.js 24 (24.15 or later to run the tests)
 - MySQL 8 (from the database phase onwards)
 
 ## Getting started
@@ -98,9 +98,27 @@ anything else is logged and returned as a generic 500.
 At setup time the `prisma` 8 CLI listed only PostgreSQL targets and had no matching client release.
 Check MySQL support before upgrading, and upgrade all three together.
 
-## Deployment preparation (Hostinger VPS)
+## Deployment: Hostinger managed Node.js app
 
-Nothing is deployed. These are prepared for that phase:
+In production, Express serves both the API and the React build, so there is one app on one domain.
+
+| Setting          | Value                   |
+| ---------------- | ----------------------- |
+| Preset           | Express (or Other)      |
+| Node version     | 24.x                    |
+| Root directory   | Repository root         |
+| Package manager  | npm                     |
+| Build command    | `npm run build`         |
+| Output directory | Leave empty             |
+| Entry file       | `backend/src/server.js` |
+
+Set the environment variables in hPanel, including `PORT=3000`, `VITE_API_BASE_URL=/api/v1` and
+`VITE_SOCKET_URL=/`. Build tools are regular frontend dependencies because the host may skip
+`devDependencies` when `NODE_ENV=production`.
+
+## Deployment alternative: VPS with Nginx
+
+These files are templates and have not been used yet:
 
 - `backend/ecosystem.config.cjs`: PM2 process
 - `backend/scripts/nginx/globalwayz.conf.example`: HTTPS, static frontend, API and WebSocket proxy

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
@@ -6,9 +7,13 @@ import morgan from 'morgan';
 import { corsOptions } from './config/cors.js';
 import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler.js';
+import { serveFrontend } from './middlewares/serveFrontend.js';
 import { apiRouter } from './routes/index.js';
 
-export function createApp() {
+const FRONTEND_BUILD = path.resolve(import.meta.dirname, '../../frontend/dist');
+
+// In development Vite serves the frontend instead.
+export function createApp({ frontendDirectory = env.isProduction ? FRONTEND_BUILD : null } = {}) {
   const app = express();
 
   app.set('trust proxy', env.TRUST_PROXY);
@@ -22,6 +27,9 @@ export function createApp() {
   app.use(cookieParser());
 
   app.use('/api/v1', apiRouter);
+  app.use('/api', notFoundHandler);
+
+  if (frontendDirectory) app.use(serveFrontend(frontendDirectory));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
