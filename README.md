@@ -108,12 +108,12 @@ In production, Express serves both the API and the React build, so there is one 
 | Node version     | 24.x                    |
 | Root directory   | Repository root         |
 | Package manager  | npm                     |
-| Build command    | `npm run build`         |
-| Output directory | Leave empty             |
+| Build command    | None                    |
 | Entry file       | `backend/src/server.js` |
 
 Set the environment variables in hPanel, including `PORT=3000`, `VITE_API_BASE_URL=/api/v1` and
-`VITE_SOCKET_URL=/`. Build tools are regular frontend dependencies because the host may skip
+`VITE_SOCKET_URL=/`. The Express preset has no build command, so the
+root `postinstall` script builds the frontend after every `npm install`. Build tools are regular frontend dependencies because the host may skip
 `devDependencies` when `NODE_ENV=production`.
 
 ## Deployment alternative: VPS with Nginx
