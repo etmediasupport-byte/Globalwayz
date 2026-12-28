@@ -2,6 +2,23 @@ import { rateLimit } from 'express-rate-limit';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 
+/** Slows password guessing: only failed sign-ins count. */
+export const loginRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (req, res, next) =>
+    next(
+      new AppError(
+        429,
+        'TOO_MANY_ATTEMPTS',
+        'Too many failed sign-in attempts. Try again in 15 minutes.',
+      ),
+    ),
+});
+
 export const apiRateLimiter = rateLimit({
   windowMs: env.RATE_LIMIT_WINDOW_MS,
   limit: env.RATE_LIMIT_MAX,

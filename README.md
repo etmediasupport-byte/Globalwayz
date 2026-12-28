@@ -3,8 +3,8 @@
 Visa Application Management Platform. One React application serves the public website and all four
 dashboards (Super Admin, Staff, Travel Partner, Customer), backed by one Express API.
 
-**Status:** Phase 01 (project initialization) complete. There is no database schema, authentication
-or business functionality yet.
+**Status:** the public home page and Super Admin sign-in are in place. Other accounts and business
+features are not built yet.
 
 ## Requirements
 
@@ -26,7 +26,7 @@ needs both values locally; without them it expects the API on its own domain.
 
 | File            | Variables                                                                       |
 | --------------- | ------------------------------------------------------------------------------- |
-| `backend/.env`  | `NODE_ENV`, `PORT`, `CORS_ORIGINS`, `TRUST_PROXY`, `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `STORAGE_ROOT`, `MAX_UPLOAD_MB`, `DATABASE_URL`, `DATABASE_POOL_SIZE` |
+| `backend/.env`  | `NODE_ENV`, `PORT`, `CORS_ORIGINS`, `TRUST_PROXY`, `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `STORAGE_ROOT`, `MAX_UPLOAD_MB`, `DATABASE_URL`, `DATABASE_POOL_SIZE`, `JWT_ACCESS_SECRET` (at least 32 random characters) |
 | `frontend/.env` | `VITE_API_BASE_URL` (local: `http://localhost:5000/api/v1`), `VITE_SOCKET_URL` (local: `http://localhost:5000`) |
 
 ### Local URLs
@@ -83,7 +83,8 @@ anything else is logged and returned as a generic 500.
 
 ### Security rules
 
-- `authenticate` and the Socket.IO server reject everything until authentication is implemented.
+- `authenticate` reads the signed session cookie and reloads the user on every request, so disabling
+  a user takes effect immediately. Socket.IO still refuses all connections.
 - Frontend route guards are for navigation only. The API must authorize every request.
 - **Partner isolation:** partner-facing repository functions must take `partnerId` from `req.user`
   and filter by it. Never accept it from the request.
@@ -91,6 +92,16 @@ anything else is logged and returned as a generic 500.
   authorized endpoint, never through Nginx, `frontend/public` or `express.static`.
 - Auth tokens belong in HTTP-only cookies (`backend/src/config/cookies.js`), not in browser storage.
 - Every `VITE_` variable is public.
+
+### Admin account
+
+The admin signs in at `/admin`. Create the account, or reset its password, with:
+
+```bash
+ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run admin:create -w backend
+```
+
+Only a bcrypt hash is stored. Resetting the password ends existing sessions.
 
 ### Prisma version
 

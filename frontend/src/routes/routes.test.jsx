@@ -9,11 +9,11 @@ import { routes } from './routes.jsx';
 // jsdom does not implement scrolling.
 beforeAll(() => vi.stubGlobal('scrollTo', vi.fn()));
 
-function renderAt(path, role) {
+function renderAt(path, role, auth) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <AuthContext value={{ user: role ? { role } : null, isLoading: false }}>
+      <AuthContext value={{ user: role ? { role } : null, isLoading: false, ...auth }}>
         <RouterProvider router={router} />
       </AuthContext>
     </QueryClientProvider>,
@@ -58,9 +58,25 @@ describe('routes', () => {
     expect(await heading(title)).toBeTruthy();
   });
 
-  it.each(DASHBOARDS)('%s redirects signed-out visitors to login', async (path) => {
+  it.each(DASHBOARDS.slice(1))('%s redirects signed-out visitors to login', async (path) => {
     renderAt(path);
     expect(await heading('Login')).toBeTruthy();
+  });
+
+  it('/admin shows its own sign-in form and reports a failed attempt', async () => {
+    const login = vi.fn().mockRejectedValue(new Error('The email or password is incorrect'));
+    renderAt('/admin', null, { login });
+    expect(await heading('Admin sign in')).toBeTruthy();
+
+    const credentials = { email: 'admin@example.com', password: 'wrong' };
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: credentials.email } });
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: credentials.password },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('incorrect');
+    expect(login).toHaveBeenCalledWith(credentials);
   });
 
   it.each(DASHBOARDS)('%s denies every role except %s', async (path, allowedRole) => {

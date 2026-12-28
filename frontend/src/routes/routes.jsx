@@ -7,14 +7,15 @@ import { PublicLayout } from '../layouts/PublicLayout.jsx';
 import { ErrorPage } from '../pages/errors/ErrorPage.jsx';
 import { NotFoundPage } from '../pages/errors/NotFoundPage.jsx';
 import { UnauthorizedPage } from '../pages/errors/UnauthorizedPage.jsx';
+import { AdminSignIn } from './AdminSignIn.jsx';
 import { ProtectedRoute } from './ProtectedRoute.jsx';
 
 /** Loads a page in its own chunk, so visitors do not download the dashboards. */
 const page = (load) => async () => ({ Component: (await load()).default });
 
-const dashboard = (path, title, role, load) => ({
+const dashboard = (path, title, role, load, signInPage) => ({
   path,
-  element: <ProtectedRoute allowedRoles={[role]} />,
+  element: <ProtectedRoute allowedRoles={[role]} signInPage={signInPage} />,
   children: [
     {
       element: <DashboardLayout title={title} homePath={path} />,
@@ -43,8 +44,12 @@ export const routes = [
           { path: PATHS.REGISTER, lazy: page(() => import('../pages/auth/RegisterPage.jsx')) },
         ],
       },
-      dashboard(PATHS.ADMIN, 'Super Admin', ROLES.SUPER_ADMIN, () =>
-        import('../pages/admin/AdminDashboardPage.jsx'),
+      dashboard(
+        PATHS.ADMIN,
+        'Super Admin',
+        ROLES.SUPER_ADMIN,
+        () => import('../pages/admin/AdminDashboardPage.jsx'),
+        <AdminSignIn />,
       ),
       dashboard(PATHS.PARTNER, 'Travel Partner', ROLES.TRAVEL_PARTNER, () =>
         import('../pages/partner/PartnerDashboardPage.jsx'),

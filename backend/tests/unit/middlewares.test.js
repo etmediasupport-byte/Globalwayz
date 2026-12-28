@@ -24,7 +24,7 @@ const signIn = (user) => (req, res, next) => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('authentication and authorization', () => {
-  it('rejects every request until authentication is implemented', async () => {
+  it('rejects requests without a session', async () => {
     expect((await request(appWith(authenticate)).post('/')).status).toBe(401);
   });
 

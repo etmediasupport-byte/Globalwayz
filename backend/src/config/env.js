@@ -33,6 +33,12 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((value) => value || undefined),
+  // Optional so the public site can run without it; signing in fails with a clear error if unset.
+  JWT_ACCESS_SECRET: z
+    .string()
+    .optional()
+    .transform((value) => value || undefined)
+    .pipe(z.string().min(32).optional()),
   DATABASE_POOL_SIZE: z.coerce.number().int().positive().default(5),
 });
 
