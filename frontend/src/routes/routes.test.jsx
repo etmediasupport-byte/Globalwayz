@@ -1,10 +1,30 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, configure, fireEvent, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROLES } from '../constants/roles.js';
+import { getAdminOverview } from '../services/analyticsService.js';
 import { AuthContext } from '../context/authContext.js';
 import { routes } from './routes.jsx';
+
+vi.mock('../services/analyticsService.js', () => ({ getAdminOverview: vi.fn() }));
+
+const EMPTY_OVERVIEW = {
+  accounts: { SUPER_ADMIN: 1, STAFF: 0, TRAVEL_PARTNER: 0, CUSTOMER: 0 },
+  attention: {
+    partnerApprovals: 0,
+    documentsToCheck: 0,
+    unassignedApplications: 0,
+    refundRequests: 0,
+  },
+  pipeline: { started: 0, collecting: 0, checking: 0, submitted: 0, decided: 0 },
+  thisMonth: { received: 0, approved: 0, collected: 0 },
+  dailyApplications: [],
+  recentApplications: [],
+};
+
+// Pages load on demand, and the first import of a large one can take over a second.
+configure({ asyncUtilTimeout: 4000 });
 
 // jsdom does not implement scrolling.
 beforeAll(() => vi.stubGlobal('scrollTo', vi.fn()));
@@ -29,6 +49,7 @@ const DASHBOARDS = [
   ['/staff', ROLES.STAFF, 'Staff Dashboard'],
 ];
 
+beforeEach(() => getAdminOverview.mockResolvedValue(EMPTY_OVERVIEW));
 afterEach(cleanup);
 
 describe('routes', () => {
@@ -77,6 +98,32 @@ describe('routes', () => {
 
     expect((await screen.findByRole('alert')).textContent).toContain('incorrect');
     expect(login).toHaveBeenCalledWith(credentials);
+  });
+
+  it('summarises the work waiting for the admin', async () => {
+    renderAt('/admin', ROLES.SUPER_ADMIN);
+    expect(await heading('Nothing is waiting for you')).toBeTruthy();
+    cleanup();
+
+    getAdminOverview.mockResolvedValue({
+      ...EMPTY_OVERVIEW,
+      attention: { ...EMPTY_OVERVIEW.attention, documentsToCheck: 3, refundRequests: 1 },
+    });
+    renderAt('/admin', ROLES.SUPER_ADMIN);
+    expect(await heading('4 things need your attention')).toBeTruthy();
+  });
+
+  it.each([
+    ['/admin/applications', 'Applications'],
+    ['/admin/settings', 'Settings'],
+    ['/admin/unknown', 'Page not found'],
+  ])('%s renders "%s" for the admin only', async (path, title) => {
+    renderAt(path, ROLES.SUPER_ADMIN);
+    expect(await heading(title)).toBeTruthy();
+    cleanup();
+
+    renderAt(path, ROLES.STAFF);
+    expect(await heading('Access denied')).toBeTruthy();
   });
 
   it.each(DASHBOARDS)('%s denies every role except %s', async (path, allowedRole) => {

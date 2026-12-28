@@ -16,9 +16,9 @@ export function QuestionsSection() {
             Apply for a visa
           </ButtonLink>
         </div>
-        <div className="border-t border-accent/60">
+        <div className="border-t border-line">
           {QUESTIONS.map(({ question, answer }) => (
-            <details key={question} className="group border-b border-accent/60">
+            <details key={question} className="group border-b border-line">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-6 py-5 font-display text-lg font-bold [&::-webkit-details-marker]:hidden">
                 {question}
                 <Plus

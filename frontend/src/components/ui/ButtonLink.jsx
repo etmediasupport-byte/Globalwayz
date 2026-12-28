@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom';
 
 const VARIANTS = {
-  primary: 'bg-primary text-white hover:bg-dark',
-  gold: 'bg-secondary text-dark hover:bg-white',
+  primary: 'bg-primary text-white hover:bg-secondary',
+  teal: 'bg-teal text-primary hover:bg-white focus-visible:outline-white',
   outline: 'border border-primary text-primary hover:bg-mist',
 };
 

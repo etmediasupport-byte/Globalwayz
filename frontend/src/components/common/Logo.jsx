@@ -8,8 +8,8 @@ export function Logo({ className = 'h-12' }) {
       <img
         src={horizontalLogo}
         alt="Globalwayz home"
-        width="1025"
-        height="220"
+        width="1019"
+        height="200"
         className={`${className} w-auto`}
       />
     </Link>

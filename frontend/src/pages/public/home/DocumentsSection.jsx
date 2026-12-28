@@ -53,7 +53,7 @@ export function DocumentsSection() {
                 </li>
               ))}
             </ul>
-            <p className="mt-7 border-t border-accent/40 pt-5 text-sm leading-relaxed text-muted">
+            <p className="mt-7 border-t border-line pt-5 text-sm leading-relaxed text-muted">
               This is a general guide. The final list depends on your destination and nationality.
             </p>
           </div>

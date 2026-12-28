@@ -3,7 +3,7 @@ import { STEPS } from './content.js';
 
 export function StepsSection() {
   return (
-    <section id="how-it-works" className="border-t border-accent/40">
+    <section id="how-it-works" className="border-t border-line">
       <div className="mx-auto max-w-6xl px-5 py-20">
         <h2 className="max-w-xl text-3xl font-extrabold text-primary sm:text-4xl">
           Four steps from plan to decision
@@ -19,13 +19,13 @@ export function StepsSection() {
                 {!isLast && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-12 bottom-0 left-6 border-l-2 border-dashed border-accent lg:top-6 lg:right-0 lg:bottom-auto lg:left-12 lg:border-t-2 lg:border-l-0"
+                    className="absolute top-12 bottom-0 left-6 border-l-2 border-dashed border-primary/35 lg:top-6 lg:right-0 lg:bottom-auto lg:left-12 lg:border-t-2 lg:border-l-0"
                   />
                 )}
                 <span
                   aria-hidden="true"
                   className={`relative flex size-12 items-center justify-center rounded-full font-display text-lg font-bold ${
-                    isLast ? 'bg-secondary text-dark' : 'bg-primary text-white'
+                    isLast ? 'bg-teal text-primary' : 'bg-primary text-white'
                   }`}
                 >
                   {isLast ? <Check strokeWidth={3} /> : index + 1}

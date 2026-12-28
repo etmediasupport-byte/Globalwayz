@@ -1,29 +1,31 @@
-import { Plane } from 'lucide-react';
 import { ButtonLink } from '../../../components/ui/ButtonLink.jsx';
 import { PATHS } from '../../../constants/paths.js';
 import { VisaLabel } from './VisaLabel.jsx';
 
-/** The two sweeps from the logo, drawn at page scale behind the visa. */
-function Sweep() {
+/** The logo's "G", globe and teal sweep, drawn at page scale behind the visa. */
+function GlobeMark() {
   return (
     <svg viewBox="0 0 600 520" fill="none" aria-hidden="true" className="absolute inset-0 size-full">
-      <circle cx="300" cy="262" r="222" className="fill-mist" />
-      <path
-        d="M250 500C70 478-6 372 62 268 136 156 330 82 532 52"
-        pathLength="1"
-        strokeDasharray="1"
-        strokeWidth="16"
-        strokeLinecap="round"
-        className="animate-draw stroke-primary"
-      />
-      <path
-        d="M292 502c120 6 222-22 282-92"
-        pathLength="1"
-        strokeDasharray="1"
-        strokeWidth="9"
-        strokeLinecap="round"
-        className="animate-draw stroke-secondary [animation-delay:0.5s]"
-      />
+      <defs>
+        <linearGradient id="hero-ring" x1="90" y1="440" x2="500" y2="60" gradientUnits="userSpaceOnUse">
+          <stop className="[stop-color:var(--primary)]" />
+          <stop offset="0.55" className="[stop-color:var(--secondary)]" />
+          <stop offset="1" className="[stop-color:var(--sky-blue)]" />
+        </linearGradient>
+        <linearGradient id="hero-sweep" x1="40" y1="400" x2="380" y2="500" gradientUnits="userSpaceOnUse">
+          <stop className="[stop-color:var(--teal)]" />
+          <stop offset="1" className="[stop-color:var(--sky-blue)]" />
+        </linearGradient>
+      </defs>
+      <circle cx="342" cy="248" r="176" className="fill-mist" />
+      <g strokeWidth="1.5" className="stroke-sky-blue/50">
+        <circle cx="342" cy="248" r="176" />
+        <ellipse cx="342" cy="248" rx="64" ry="176" />
+        <ellipse cx="342" cy="248" rx="128" ry="176" />
+        <path d="M166 248h352M190 160h304M190 336h304" />
+      </g>
+      <path d="M470 95A232 232 0 1 0 500 370A205 205 0 1 1 470 95Z" fill="url(#hero-ring)" />
+      <path d="M34 322C-28 436 150 548 420 486 236 500 48 440 92 306 66 298 46 302 34 322Z" fill="url(#hero-sweep)" />
     </svg>
   );
 }
@@ -49,12 +51,7 @@ export function HeroSection() {
         </div>
 
         <div className="relative mx-auto aspect-[600/520] w-full max-w-xl">
-          <Sweep />
-          <Plane
-            aria-hidden="true"
-            strokeWidth={0}
-            className="absolute top-[1%] right-[1%] size-[14%] rotate-[34deg] fill-primary"
-          />
+          <GlobeMark />
           <div className="absolute top-[27%] left-[13%] w-[78%] rotate-[5deg]">
             <VisaLabel type="Tourist" />
           </div>

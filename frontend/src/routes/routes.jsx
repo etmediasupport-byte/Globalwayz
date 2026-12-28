@@ -1,9 +1,11 @@
 import { LoadingScreen } from '../components/common/LoadingScreen.jsx';
+import { ADMIN_SECTIONS } from '../constants/adminSections.js';
 import { PATHS } from '../constants/paths.js';
 import { ROLES } from '../constants/roles.js';
 import { AuthLayout } from '../layouts/AuthLayout.jsx';
 import { DashboardLayout } from '../layouts/DashboardLayout.jsx';
 import { PublicLayout } from '../layouts/PublicLayout.jsx';
+import { AdminSectionPage } from '../pages/admin/AdminSectionPage.jsx';
 import { ErrorPage } from '../pages/errors/ErrorPage.jsx';
 import { NotFoundPage } from '../pages/errors/NotFoundPage.jsx';
 import { UnauthorizedPage } from '../pages/errors/UnauthorizedPage.jsx';
@@ -13,13 +15,22 @@ import { ProtectedRoute } from './ProtectedRoute.jsx';
 /** Loads a page in its own chunk, so visitors do not download the dashboards. */
 const page = (load) => async () => ({ Component: (await load()).default });
 
-const dashboard = (path, title, role, load, signInPage) => ({
+const dashboard = (path, title, role, load, { signInPage, sections = [] } = {}) => ({
   path,
   element: <ProtectedRoute allowedRoles={[role]} signInPage={signInPage} />,
   children: [
     {
-      element: <DashboardLayout title={title} homePath={path} />,
-      children: [{ index: true, lazy: page(load) }],
+      element: <DashboardLayout title={title} homePath={path} sections={sections} />,
+      children: [
+        { index: true, lazy: page(load) },
+        ...sections.flatMap(({ items }) =>
+          items.map((section) => ({
+            path: section.path,
+            element: <AdminSectionPage section={section} />,
+          })),
+        ),
+        { path: '*', element: <NotFoundPage /> },
+      ],
     },
   ],
 });
@@ -49,7 +60,7 @@ export const routes = [
         'Super Admin',
         ROLES.SUPER_ADMIN,
         () => import('../pages/admin/AdminDashboardPage.jsx'),
-        <AdminSignIn />,
+        { signInPage: <AdminSignIn />, sections: ADMIN_SECTIONS },
       ),
       dashboard(PATHS.PARTNER, 'Travel Partner', ROLES.TRAVEL_PARTNER, () =>
         import('../pages/partner/PartnerDashboardPage.jsx'),

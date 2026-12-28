@@ -11,15 +11,15 @@ const LINKS = [
 
 export function PublicFooter() {
   return (
-    <footer className="border-t border-accent/40">
+    <footer className="border-t border-line">
       <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 py-14 md:grid-cols-[auto_1fr] md:gap-20">
         <img
           src={logo}
-          alt="Globalwayz: visa process, visa apply"
-          width="960"
-          height="613"
+          alt="Globalwayz: your gateway to global solutions"
+          width="1200"
+          height="276"
           loading="lazy"
-          className="h-auto w-52"
+          className="h-auto w-72"
         />
         <div>
           <nav aria-label="Footer" className="flex flex-wrap gap-x-7 gap-y-3">

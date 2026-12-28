@@ -16,13 +16,13 @@ function Field({ label, children }) {
 export function VisaLabel({ type }) {
   return (
     <div aria-hidden="true" className="@container">
-      <div className="overflow-hidden rounded-[3cqw] border-[0.7cqw] border-primary bg-white shadow-[0_2cqw_6cqw_-2cqw_rgb(0_37_77/0.35)]">
+      <div className="overflow-hidden rounded-[3cqw] border-[0.7cqw] border-primary bg-white shadow-[0_2cqw_6cqw_-2cqw_rgb(6_35_75/0.35)]">
         <div className="flex items-baseline justify-between bg-primary px-[5cqw] py-[2.4cqw] text-white">
           <span className="font-display text-[7cqw] leading-none font-extrabold">VISA</span>
           <span className="text-[3cqw]">Specimen</span>
         </div>
         <div className="grid grid-cols-[27cqw_1fr] gap-[5cqw] px-[5cqw] py-[4.5cqw]">
-          <div className="flex aspect-[4/5] items-end justify-center overflow-hidden rounded-[1.5cqw] bg-accent/40 text-primary/50">
+          <div className="flex aspect-[4/5] items-end justify-center overflow-hidden rounded-[1.5cqw] bg-line text-primary/50">
             <UserRound className="size-[25cqw] translate-y-[2cqw]" strokeWidth={1.2} />
           </div>
           <dl className="grid grid-cols-2 content-between gap-y-[2cqw]">
@@ -34,7 +34,7 @@ export function VisaLabel({ type }) {
             <Field label="Valid until">Home again</Field>
           </dl>
         </div>
-        <div className="bg-mist px-[5cqw] py-[3cqw] font-mono text-[4.1cqw] leading-snug whitespace-pre text-dark">
+        <div className="bg-mist px-[5cqw] py-[3cqw] font-mono text-[4.1cqw] leading-snug whitespace-pre text-primary">
           {mrz('V<GWZTRAVELLER<<YOUR')}
           {'\n'}
           {mrz(`${type}<VISA<APPLY`)}

@@ -3,35 +3,36 @@
 @import '@fontsource-variable/red-hat-text/wght.css';
 @import '@fontsource-variable/red-hat-mono/wght.css';
 
-/* Brand colours. Secondary (gold) is too light for text on white: use it for fills and lines. */
+/*
+ * Brand colours. Sky blue, accent and teal are too light for text on white:
+ * use them for fills, lines and icons, with primary-coloured text on top.
+ */
 :root {
-  --primary: #003366;
-  --secondary: #c49124;
-  --accent: #a8b8c8;
-  --dark: #00254d;
+  --primary: #06234b;
+  --secondary: #005b9f;
+  --sky-blue: #009de0;
+  --accent: #00b9bd;
+  --teal: #00c4b3;
   --background: #ffffff;
+
+  --brand-gradient: linear-gradient(135deg, #06234b, #009de0, #00c4b3);
 }
 
 @theme inline {
   --color-primary: var(--primary);
   --color-secondary: var(--secondary);
+  --color-sky-blue: var(--sky-blue);
   --color-accent: var(--accent);
-  --color-dark: var(--dark);
+  --color-teal: var(--teal);
   --color-background: var(--background);
-  --color-muted: color-mix(in srgb, var(--dark) 78%, var(--background));
-  --color-mist: color-mix(in srgb, var(--accent) 18%, var(--background));
+  --color-muted: color-mix(in srgb, var(--primary) 76%, var(--background));
+  --color-line: color-mix(in srgb, var(--primary) 16%, var(--background));
+  --color-mist: color-mix(in srgb, var(--sky-blue) 8%, var(--background));
+  --background-image-brand: var(--brand-gradient);
 
   --font-sans: 'Red Hat Text Variable', system-ui, sans-serif;
   --font-display: 'Red Hat Display Variable', system-ui, sans-serif;
   --font-mono: 'Red Hat Mono Variable', ui-monospace, monospace;
-
-  --animate-draw: draw 1.4s cubic-bezier(0.3, 0, 0.2, 1) both;
-}
-
-@keyframes draw {
-  from {
-    stroke-dashoffset: 1;
-  }
 }
 
 @layer base {
@@ -41,7 +42,7 @@
 
   body {
     background: var(--background);
-    color: var(--dark);
+    color: var(--primary);
   }
 
   h1,

@@ -11,7 +11,7 @@ export function PublicHeader() {
   const close = () => setIsOpen(false);
 
   return (
-    <header className="sticky top-0 z-20 border-b border-accent/40 bg-white">
+    <header className="sticky top-0 z-20 border-b border-line bg-white">
       <div className="mx-auto flex h-20 max-w-6xl items-center justify-between gap-6 px-5">
         <Logo className="h-10 sm:h-12" />
 
@@ -46,14 +46,14 @@ export function PublicHeader() {
         <nav
           id="mobile-menu"
           aria-label="Main"
-          className="border-t border-accent/40 px-5 pb-6 lg:hidden"
+          className="border-t border-line px-5 pb-6 lg:hidden"
         >
           {[...PUBLIC_NAV, { label: 'Log in', to: PATHS.LOGIN }].map(({ label, to }) => (
             <Link
               key={to}
               to={to}
               onClick={close}
-              className="block border-b border-accent/40 py-3.5 text-lg font-medium"
+              className="block border-b border-line py-3.5 text-lg font-medium"
             >
               {label}
             </Link>

@@ -14,7 +14,7 @@ const schema = z.object({
 });
 
 const INPUT =
-  'h-13 w-full rounded-lg border border-accent bg-white px-4 text-lg transition-colors hover:border-primary aria-invalid:border-red-700';
+  'h-13 w-full rounded-lg border border-primary/50 bg-white px-4 text-lg transition-colors hover:border-primary aria-invalid:border-red-700';
 
 function FieldError({ id, error }) {
   if (!error) return null;
@@ -35,7 +35,7 @@ function Guilloche() {
       aria-hidden="true"
       className="absolute inset-0 size-full"
     >
-      <g className="stroke-accent/20">
+      <g className="stroke-sky-blue/25">
         {Array.from({ length: 36 }, (_, index) => (
           <ellipse
             key={index}
@@ -76,20 +76,20 @@ export function AdminLoginPage() {
       <title>Admin sign in | Globalwayz</title>
       <div className="relative hidden items-center justify-center overflow-hidden bg-primary lg:flex">
         <Guilloche />
-        <div className="relative rounded-2xl bg-white p-12">
-          <img src={logo} alt="" width="960" height="613" className="h-auto w-80" />
+        <div className="relative mx-8 rounded-2xl bg-white p-10">
+          <img src={logo} alt="" width="1200" height="276" className="h-auto w-96" />
         </div>
-        <div className="absolute inset-y-0 right-0 w-1.5 bg-secondary" />
+        <div className="absolute inset-y-0 right-0 w-2 bg-brand" />
       </div>
 
-      <div className="flex flex-col justify-center border-t-6 border-secondary px-6 py-12 sm:px-12 lg:border-t-0 lg:px-20">
+      <div className="flex flex-col justify-center border-t-6 border-teal px-6 py-12 sm:px-12 lg:border-t-0 lg:px-20">
         <div className="mx-auto w-full max-w-md">
           <img
             src={logo}
             alt="Globalwayz"
-            width="960"
-            height="613"
-            className="mb-10 h-auto w-44 lg:hidden"
+            width="1200"
+            height="276"
+            className="mb-10 h-auto w-64 lg:hidden"
           />
           <h1 className="text-4xl font-extrabold tracking-tight text-primary">Admin sign in</h1>
           <p className="mt-3 text-lg text-muted">For Globalwayz administrators only.</p>
@@ -146,7 +146,7 @@ export function AdminLoginPage() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="h-13 w-full rounded-lg bg-primary text-lg font-semibold text-white transition-colors hover:bg-dark disabled:opacity-70"
+              className="h-13 w-full rounded-lg bg-primary text-lg font-semibold text-white transition-colors hover:bg-secondary disabled:opacity-70"
             >
               {isSubmitting ? 'Signing in…' : 'Sign in'}
             </button>

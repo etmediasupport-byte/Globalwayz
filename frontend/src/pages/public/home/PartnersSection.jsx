@@ -9,10 +9,17 @@ export function PartnersSection() {
         fill="none"
         preserveAspectRatio="xMaxYMid slice"
         aria-hidden="true"
-        className="absolute inset-0 size-full"
+        className="absolute inset-0 hidden size-full lg:block"
       >
-        <path d="M700 470C860 420 1090 300 1260 20" strokeWidth="70" className="stroke-dark" />
-        <path d="M820 470C960 420 1130 330 1260 160" strokeWidth="6" className="stroke-secondary" />
+        <defs>
+          <linearGradient id="partner-sweep" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0.1" className="[stop-color:var(--primary)]" />
+            <stop offset="0.6" className="[stop-color:var(--sky-blue)]" />
+            <stop offset="1" className="[stop-color:var(--teal)]" />
+          </linearGradient>
+        </defs>
+        <path d="M700 470C860 420 1090 300 1260 20" strokeWidth="60" stroke="url(#partner-sweep)" />
+        <path d="M820 470C960 420 1130 330 1260 160" strokeWidth="6" className="stroke-teal" />
       </svg>
       <div className="relative mx-auto max-w-6xl px-5 py-20">
         <h2 className="max-w-xl text-3xl font-extrabold sm:text-4xl">
@@ -22,7 +29,7 @@ export function PartnersSection() {
           Partner accounts are for agents who apply on behalf of others. Add travellers, collect
           their documents and follow each application without chasing emails.
         </p>
-        <ButtonLink to={PATHS.REGISTER} variant="gold" className="mt-8">
+        <ButtonLink to={PATHS.REGISTER} variant="teal" className="mt-8">
           Register as a partner
         </ButtonLink>
       </div>
