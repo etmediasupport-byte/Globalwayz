@@ -26,7 +26,7 @@ needs both values locally; without them it expects the API on its own domain.
 
 | File            | Variables                                                                       |
 | --------------- | ------------------------------------------------------------------------------- |
-| `backend/.env`  | `NODE_ENV`, `PORT`, `CORS_ORIGINS`, `TRUST_PROXY`, `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `STORAGE_ROOT`, `MAX_UPLOAD_MB`, `DATABASE_URL`, `DATABASE_POOL_SIZE`, `JWT_ACCESS_SECRET` (at least 32 random characters) |
+| `backend/.env`  | `NODE_ENV`, `PORT`, `CORS_ORIGINS`, `TRUST_PROXY`, `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `STORAGE_ROOT`, `MAX_UPLOAD_MB`, `DATABASE_URL`, `DATABASE_POOL_SIZE`, `JWT_ACCESS_SECRET` (optional; if unset, a random one is created in `STORAGE_ROOT/session-secret`) |
 | `frontend/.env` | `VITE_API_BASE_URL` (local: `http://localhost:5000/api/v1`), `VITE_SOCKET_URL` (local: `http://localhost:5000`) |
 
 ### Local URLs

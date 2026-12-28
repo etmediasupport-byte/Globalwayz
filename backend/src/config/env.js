@@ -33,7 +33,7 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((value) => value || undefined),
-  // Optional so the public site can run without it; signing in fails with a clear error if unset.
+  // Optional: config/sessionSecret.js creates and stores one when this is unset.
   JWT_ACCESS_SECRET: z
     .string()
     .optional()

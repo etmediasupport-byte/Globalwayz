@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { SESSION_HOURS } from '../../config/cookies.js';
-import { env } from '../../config/env.js';
+import { getSessionSecret } from '../../config/sessionSecret.js';
 import { AppError } from '../../utils/AppError.js';
 import * as authRepository from './auth.repository.js';
 
@@ -11,17 +11,12 @@ const ALGORITHM = 'HS256';
 // Compared against when the email is unknown, so response time does not reveal which emails exist.
 const decoyHash = bcrypt.hash('decoy', BCRYPT_ROUNDS);
 
-function getSecret() {
-  if (!env.JWT_ACCESS_SECRET) throw new Error('JWT_ACCESS_SECRET is not set');
-  return env.JWT_ACCESS_SECRET;
-}
-
 const toPublicUser = ({ id, email, role }) => ({ id, email, role });
 
 export const hashPassword = (password) => bcrypt.hash(password, BCRYPT_ROUNDS);
 
 export async function login({ email, password }) {
-  const secret = getSecret();
+  const secret = getSessionSecret();
   const user = await authRepository.findUserByEmail(email);
   const matches = await bcrypt.compare(password, user?.passwordHash ?? (await decoyHash));
 
@@ -45,7 +40,7 @@ export async function getSessionUser(token) {
 
   let payload;
   try {
-    payload = jwt.verify(token, getSecret(), { algorithms: [ALGORITHM] });
+    payload = jwt.verify(token, getSessionSecret(), { algorithms: [ALGORITHM] });
   } catch (error) {
     if (error instanceof jwt.JsonWebTokenError) return null;
     throw error;
