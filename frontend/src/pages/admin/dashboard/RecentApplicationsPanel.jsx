@@ -6,7 +6,7 @@ import { STAGE_LABELS } from './stages.js';
 export function RecentApplicationsPanel({ applications }) {
   return (
     <Panel
-      title="Latest applications"
+      title="Latest visa applications"
       className="lg:col-span-2"
       action={
         <Link to="applications" className="font-semibold text-primary hover:underline">

@@ -5,7 +5,7 @@ import { STAGES } from './stages.js';
 /** Open applications along the same route visitors see on the home page. */
 export function PipelinePanel({ pipeline }) {
   return (
-    <Panel title="Where applications are now">
+    <Panel title="Where visa applications are now">
       <ol className="grid lg:grid-cols-5">
         {STAGES.map(({ key, label, hint }, index) => {
           const count = pipeline[key];

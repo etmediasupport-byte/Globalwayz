@@ -1,0 +1,112 @@
+import { Archive, ArchiveRestore, Eye, FilePlus2 } from 'lucide-react';
+import { useState } from 'react';
+import { CONTROL } from '../../../components/forms/controlStyles.js';
+import { Modal } from '../../../components/modals/Modal.jsx';
+import { ListPanel } from '../../../components/tables/ListPanel.jsx';
+import { DetailList } from '../../../components/ui/DetailList.jsx';
+import { IconButton } from '../../../components/ui/IconButton.jsx';
+import {
+  listItems,
+  setEnquiryStatus,
+  setItemArchived,
+} from '../../../services/legalizationService.js';
+import { formatDateTime } from '../../../utils/dates.js';
+import { ApplicationForm } from './ApplicationForm.jsx';
+import { StatusBadge } from './StatusBadge.jsx';
+import { ARCHIVED, ENQUIRY_STATUSES } from './statuses.js';
+import { LEGALIZATION_KEY, useChange, useReferences } from './useLegalization.js';
+
+export function Enquiries() {
+  const references = useReferences();
+  const [open, setOpen] = useState(null); // { mode: view | convert, row }
+  const close = () => setOpen(null);
+  const archive = useChange(({ row }) => setItemArchived('enquiries', row.id, !row.archivedAt));
+  const status = useChange(({ row, value }) => setEnquiryStatus(row.id, value));
+
+  const columns = [
+    { label: 'Name', render: (row) => row.name },
+    { label: 'Email', render: (row) => row.email },
+    { label: 'Service', render: (row) => row.service?.name ?? 'Not chosen' },
+    { label: 'Received', render: (row) => formatDateTime(row.createdAt) },
+    {
+      label: 'Status',
+      render: (row) =>
+        row.application || row.archivedAt ? (
+          <StatusBadge statuses={ENQUIRY_STATUSES} status={row.status} />
+        ) : (
+          <select
+            aria-label={`Status of ${row.name}`}
+            value={row.status}
+            disabled={status.isPending}
+            onChange={(event) =>
+              status.mutate({ row, value: event.target.value, message: 'Status changed' })
+            }
+            className={`${CONTROL} min-w-36`}
+          >
+            {ENQUIRY_STATUSES.filter(({ id }) => id !== 'CONVERTED').map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        ),
+    },
+  ];
+
+  return (
+    <>
+      <ListPanel
+        title="Enquiries"
+        searchHint="Name, email or phone"
+        queryKey={[...LEGALIZATION_KEY, 'enquiries']}
+        fetchPage={(params, options) => listItems('enquiries', params, options)}
+        filters={[
+          { name: 'status', label: 'Status', options: [...ENQUIRY_STATUSES, ARCHIVED] },
+          { name: 'parentId', label: 'Service', options: references.data?.services ?? [] },
+        ]}
+        columns={columns}
+        emptyText="Questions sent from your service pages arrive here."
+        renderActions={(row) => (
+          <>
+            <IconButton
+              label={`View the enquiry from ${row.name}`}
+              icon={Eye}
+              onClick={() => setOpen({ mode: 'view', row })}
+            />
+            {!row.application && !row.archivedAt && (
+              <IconButton
+                label={`Start an application for ${row.name}`}
+                icon={FilePlus2}
+                onClick={() => setOpen({ mode: 'convert', row })}
+              />
+            )}
+            <IconButton
+              label={`${row.archivedAt ? 'Restore' : 'Archive'} the enquiry from ${row.name}`}
+              icon={row.archivedAt ? ArchiveRestore : Archive}
+              disabled={archive.isPending}
+              onClick={() =>
+                archive.mutate({ row, message: row.archivedAt ? 'Restored' : 'Archived' })
+              }
+            />
+          </>
+        )}
+      />
+      {open?.mode === 'view' && (
+        <Modal title="Enquiry" onClose={close}>
+          <DetailList
+            rows={[
+              ['Name', open.row.name],
+              ['Email', open.row.email],
+              ['Phone', open.row.phone],
+              ['Service', open.row.service?.name],
+              ['Country', open.row.country?.name],
+              ['Message', open.row.message],
+              ['Received', formatDateTime(open.row.createdAt)],
+            ]}
+          />
+        </Modal>
+      )}
+      {open?.mode === 'convert' && <ApplicationForm enquiry={open.row} onClose={close} />}
+    </>
+  );
+}

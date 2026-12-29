@@ -39,6 +39,12 @@ const envSchema = z.object({
     .optional()
     .transform((value) => value || undefined)
     .pipe(z.string().min(32).optional()),
+  // Optional: emails are skipped while SMTP_HOST or MAIL_FROM is unset.
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASSWORD: z.string().optional(),
+  MAIL_FROM: z.string().optional(),
   DATABASE_POOL_SIZE: z.coerce.number().int().positive().default(5),
 });
 

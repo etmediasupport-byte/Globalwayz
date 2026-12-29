@@ -3,8 +3,8 @@
 Visa Application Management Platform. One React application serves the public website and all four
 dashboards (Super Admin, Staff, Travel Partner, Customer), backed by one Express API.
 
-**Status:** the public home page and Super Admin sign-in are in place. Other accounts and business
-features are not built yet.
+**Status:** the public home page, Super Admin sign-in and Apostille Management are in place. Other
+accounts, online applications by customers and visa features are not built yet.
 
 ## Requirements
 
@@ -81,6 +81,42 @@ router.post(
 Failures return `{ success: false, code, message, details? }`. Throw `AppError` for expected errors;
 anything else is logged and returned as a generic 500.
 
+### Apostille Management
+
+The admin manages everything under `/admin/legalization`; the public pages at `/legalization` are
+built from the same data. The header link appears once a service is published.
+
+- `backend/src/modules/legalization/legalization.resources.js` lists what can be managed. Every entry
+  gets the same list, create, update, status, archive and delete endpoints under
+  `/api/v1/legalization/admin/:resource`.
+- `frontend/src/constants/legalizationPages.js` defines the menu, and
+  `frontend/src/pages/admin/legalization/resources.js` the table and form of each entry.
+- To manage something new: add a Prisma model and migration, a Zod schema, and one entry in each file.
+- Archiving also switches an item off. Only archived items that nothing uses can be deleted.
+- Prices: an empty category, country or state means "any", and the most specific match is used.
+- Services: customers see a service when it, and its category, is active and it is published. The 31
+  starting services are drafts. Tick several in All Services to publish them together.
+- Categories and services can be nested to any depth. A service opens in its own editor
+  (`ServiceEditor.jsx`) with its prices, processing options, mapping, form, page content, FAQs and SEO.
+- Web addresses (slugs) are created from the name and kept unique. Changing one breaks old links.
+- Availability on a service limits its countries, states and cities; empty means everywhere. Service
+  mapping then limits states or visa categories within a country.
+- Service pictures are public. They are stored in `STORAGE_ROOT/public-images` and served from
+  `/api/v1/media`. Never use this for customer documents.
+- `applications.*.js` handles enquiries and applications. An application keeps its agreed price until
+  something that affects the price is changed. File fields are not collected yet.
+- `countries`, `states` and `cities` are shared tables, ready for the visa module.
+- Titles and descriptions from SEO Management are added to the HTML by the server.
+
+Emails need `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM`.
+Without them nothing is sent. Each email is also off until it is activated in Notification Settings.
+
+### Permissions
+
+`backend/src/constants/permissions.js` maps roles to permissions, and `requirePermissions` checks them.
+Super Admins can do everything. Staff can only read the catalogue, not customers' enquiries or
+applications.
+
 ### Security rules
 
 - `authenticate` reads the signed session cookie and reloads the user on every request, so disabling
@@ -126,6 +162,9 @@ Set the environment variables in hPanel, including `PORT=3000`, `VITE_API_BASE_U
 `VITE_SOCKET_URL=/`. The Express preset has no build command, so the
 root `postinstall` script builds the frontend after every `npm install`. Build tools are regular frontend dependencies because the host may skip
 `devDependencies` when `NODE_ENV=production`.
+
+New database migrations are applied automatically when the server starts in production. If that fails,
+the reason is in the runtime log and the rest of the site keeps working.
 
 ## Deployment alternative: VPS with Nginx
 

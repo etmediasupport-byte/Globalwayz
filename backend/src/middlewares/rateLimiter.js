@@ -19,6 +19,16 @@ export const loginRateLimiter = rateLimit({
     ),
 });
 
+/** Limits spam from public forms. */
+export const publicFormRateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (req, res, next) =>
+    next(new AppError(429, 'RATE_LIMITED', 'Too many messages sent. Please try again later.')),
+});
+
 export const apiRateLimiter = rateLimit({
   windowMs: env.RATE_LIMIT_WINDOW_MS,
   limit: env.RATE_LIMIT_MAX,

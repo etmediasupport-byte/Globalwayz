@@ -1,15 +1,15 @@
 import { Link } from 'react-router-dom';
 import logo from '../assets/images/logo.webp';
 import { PATHS } from '../constants/paths.js';
-import { PUBLIC_NAV } from '../constants/publicNav.js';
+import { usePublicNav } from '../hooks/usePublicNav.js';
 
-const LINKS = [
-  ...PUBLIC_NAV,
+const ACCOUNT_LINKS = [
   { label: 'Log in', to: PATHS.LOGIN },
   { label: 'Register', to: PATHS.REGISTER },
 ];
 
 export function PublicFooter() {
+  const nav = usePublicNav();
   return (
     <footer className="border-t border-line">
       <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 py-14 md:grid-cols-[auto_1fr] md:gap-20">
@@ -23,7 +23,7 @@ export function PublicFooter() {
         />
         <div>
           <nav aria-label="Footer" className="flex flex-wrap gap-x-7 gap-y-3">
-            {LINKS.map(({ label, to }) => (
+            {[...nav, ...ACCOUNT_LINKS].map(({ label, to }) => (
               <Link key={to} to={to} className="font-medium hover:text-primary hover:underline">
                 {label}
               </Link>

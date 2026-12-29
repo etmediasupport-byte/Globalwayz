@@ -15,7 +15,7 @@ import { ProtectedRoute } from './ProtectedRoute.jsx';
 /** Loads a page in its own chunk, so visitors do not download the dashboards. */
 const page = (load) => async () => ({ Component: (await load()).default });
 
-const dashboard = (path, title, role, load, { signInPage, sections = [] } = {}) => ({
+const dashboard = (path, title, role, load, { signInPage, sections = [], pages = [] } = {}) => ({
   path,
   element: <ProtectedRoute allowedRoles={[role]} signInPage={signInPage} />,
   children: [
@@ -23,17 +23,26 @@ const dashboard = (path, title, role, load, { signInPage, sections = [] } = {}) 
       element: <DashboardLayout title={title} homePath={path} sections={sections} />,
       children: [
         { index: true, lazy: page(load) },
-        ...sections.flatMap(({ items }) =>
-          items.map((section) => ({
+        ...pages,
+        ...sections
+          .flatMap(({ items }) => items)
+          .filter(({ pages: ownPages }) => !ownPages)
+          .map((section) => ({
             path: section.path,
             element: <AdminSectionPage section={section} />,
           })),
-        ),
         { path: '*', element: <NotFoundPage /> },
       ],
     },
   ],
 });
+
+const ADMIN_PAGES = [
+  {
+    path: 'legalization/:page?/:itemId?',
+    lazy: page(() => import('../pages/admin/legalization/LegalizationAdminPage.jsx')),
+  },
+];
 
 export const routes = [
   {
@@ -44,6 +53,14 @@ export const routes = [
         element: <PublicLayout />,
         children: [
           { path: PATHS.HOME, lazy: page(() => import('../pages/public/HomePage.jsx')) },
+          {
+            path: PATHS.LEGALIZATION,
+            lazy: page(() => import('../pages/public/legalization/LegalizationPage.jsx')),
+          },
+          {
+            path: `${PATHS.LEGALIZATION}/:slug`,
+            lazy: page(() => import('../pages/public/legalization/LegalizationServicePage.jsx')),
+          },
           { path: PATHS.UNAUTHORIZED, element: <UnauthorizedPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
@@ -60,7 +77,7 @@ export const routes = [
         'Super Admin',
         ROLES.SUPER_ADMIN,
         () => import('../pages/admin/AdminDashboardPage.jsx'),
-        { signInPage: <AdminSignIn />, sections: ADMIN_SECTIONS },
+        { signInPage: <AdminSignIn />, sections: ADMIN_SECTIONS, pages: ADMIN_PAGES },
       ),
       dashboard(PATHS.PARTNER, 'Travel Partner', ROLES.TRAVEL_PARTNER, () =>
         import('../pages/partner/PartnerDashboardPage.jsx'),

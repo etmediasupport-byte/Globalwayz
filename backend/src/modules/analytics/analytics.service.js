@@ -2,16 +2,21 @@ import { ROLES } from '../../constants/roles.js';
 import * as analyticsRepository from './analytics.repository.js';
 
 export async function getAdminOverview() {
-  const counts = await analyticsRepository.countActiveUsersByRole();
+  const [counts, legalization] = await Promise.all([
+    analyticsRepository.countActiveUsersByRole(),
+    analyticsRepository.countWaitingLegalization(),
+  ]);
   const accounts = Object.fromEntries(
     Object.values(ROLES).map((role) => [role, counts[role] ?? 0]),
   );
 
-  // Applications, documents, payments and refunds have no tables yet, so these are truly empty.
+  // Visa applications, documents, payments and refunds have no tables yet, so they are truly empty.
   // Replace each part with a query when its module is built.
   return {
     accounts,
     attention: {
+      apostilleEnquiries: legalization.enquiries,
+      apostilleApplications: legalization.applications,
       partnerApprovals: 0,
       documentsToCheck: 0,
       unassignedApplications: 0,

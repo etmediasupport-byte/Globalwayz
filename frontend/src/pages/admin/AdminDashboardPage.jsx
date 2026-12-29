@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { DailyBarChart } from '../../components/charts/DailyBarChart.jsx';
+import { LoadError } from '../../components/ui/LoadError.jsx';
 import { EmptyState, Panel } from '../../components/ui/Panel.jsx';
 import { getAdminOverview } from '../../services/analyticsService.js';
 import { AttentionPanel } from './dashboard/AttentionPanel.jsx';
 import { formatShortDate, formatToday } from './dashboard/format.js';
 import { PipelinePanel } from './dashboard/PipelinePanel.jsx';
 import { RecentApplicationsPanel } from './dashboard/RecentApplicationsPanel.jsx';
+import { StatisticsPanel } from './legalization/StatisticsPanel.jsx';
 import { AccountsPanel, MonthPanel } from './dashboard/SummaryPanels.jsx';
 
 const applicationUnit = (count) => (count === 1 ? 'application' : 'applications');
@@ -15,8 +17,9 @@ function Overview({ overview }) {
     <div className="space-y-5">
       <AttentionPanel attention={overview.attention} />
       <PipelinePanel pipeline={overview.pipeline} />
+      <StatisticsPanel title="Apostille and attestation" />
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <Panel title="Applications received, last 30 days" className="lg:col-span-2">
+        <Panel title="Visa applications received, last 30 days" className="lg:col-span-2">
           {overview.dailyApplications.length === 0 ? (
             <EmptyState title="No activity to chart yet">
               Daily totals will build up here once applications start coming in.
@@ -65,17 +68,7 @@ export default function AdminDashboardPage() {
 
       {isPending && <LoadingOverview />}
       {error && (
-        <div role="alert" className="rounded-xl border border-line bg-white p-8 text-center">
-          <p className="font-semibold">The dashboard could not be loaded</p>
-          <p className="mt-1.5 text-muted">{error.message}</p>
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="mt-5 min-h-11 rounded-lg bg-primary px-6 font-semibold text-white hover:bg-secondary"
-          >
-            Try again
-          </button>
-        </div>
+        <LoadError title="The dashboard could not be loaded" error={error} onRetry={refetch} />
       )}
       {data && <Overview overview={data} />}
     </>

@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 vi.mock('../../src/modules/auth/auth.service.js', () => ({ getSessionUser: vi.fn() }));
 vi.mock('../../src/modules/analytics/analytics.repository.js', () => ({
   countActiveUsersByRole: async () => ({ SUPER_ADMIN: 1, CUSTOMER: 3 }),
+  countWaitingLegalization: async () => ({ enquiries: 2, applications: 5 }),
 }));
 
 const { createApp } = await import('../../src/app.js');
@@ -21,6 +22,7 @@ it.each([
 
   expect(response.status).toBe(status);
   if (status === 200) {
+    expect(response.body.overview.attention.apostilleApplications).toBe(5);
     expect(response.body.overview.accounts).toEqual({
       SUPER_ADMIN: 1,
       STAFF: 0,

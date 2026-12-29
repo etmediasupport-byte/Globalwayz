@@ -8,6 +8,7 @@ import { corsOptions } from './config/cors.js';
 import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler.js';
 import { serveFrontend } from './middlewares/serveFrontend.js';
+import { getPageMeta } from './modules/legalization/legalization.service.js';
 import { apiRouter } from './routes/index.js';
 
 const FRONTEND_BUILD = path.resolve(import.meta.dirname, '../../frontend/dist');
@@ -29,7 +30,7 @@ export function createApp({ frontendDirectory = env.isProduction ? FRONTEND_BUIL
   app.use('/api/v1', apiRouter);
   app.use('/api', notFoundHandler);
 
-  if (frontendDirectory) app.use(serveFrontend(frontendDirectory));
+  if (frontendDirectory) app.use(serveFrontend(frontendDirectory, { getPageMeta }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

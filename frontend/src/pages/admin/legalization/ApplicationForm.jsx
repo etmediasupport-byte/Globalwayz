@@ -1,0 +1,68 @@
+import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { RecordForm } from '../../../components/forms/RecordForm.jsx';
+import { Modal } from '../../../components/modals/Modal.jsx';
+import { LoadError } from '../../../components/ui/LoadError.jsx';
+import { getFormFields, saveItem } from '../../../services/legalizationService.js';
+import { APPLICATION_FIELDS, toAnswerFields, toApplicationValues } from './applicationFields.js';
+import { LEGALIZATION_KEY, useReferences, useRefresh } from './useLegalization.js';
+
+/** Pass an application to edit it, or an enquiry to start an application from it. */
+export function ApplicationForm({ application, enquiry, onClose }) {
+  const refresh = useRefresh();
+  const references = useReferences();
+  const formFields = useQuery({
+    queryKey: [...LEGALIZATION_KEY, 'form-fields'],
+    queryFn: getFormFields,
+  });
+  const error = references.error ?? formFields.error;
+
+  const values = application
+    ? toApplicationValues(application)
+    : enquiry && {
+        customerName: enquiry.name,
+        email: enquiry.email,
+        phone: enquiry.phone,
+        serviceId: enquiry.serviceId,
+        countryId: enquiry.countryId,
+      };
+
+  const save = async (formValues) => {
+    const saved = await saveItem('applications', application?.id, {
+      ...formValues,
+      enquiryId: enquiry?.id,
+    });
+    toast.success(`Saved ${saved.reference}`);
+    onClose();
+    await refresh();
+  };
+
+  return (
+    <Modal title={application ? `Edit ${application.reference}` : 'Add application'} onClose={onClose}>
+      {error && (
+        <LoadError
+          title="The form could not be loaded"
+          error={error}
+          onRetry={() => Promise.all([references.refetch(), formFields.refetch()])}
+        />
+      )}
+      {!error && (!references.data || !formFields.data) && <p role="status">Loading…</p>}
+      {references.data && formFields.data && (
+        <>
+          <p className="mb-5 text-muted">
+            The price is worked out from these choices when you save.
+          </p>
+          <RecordForm
+            fields={[...APPLICATION_FIELDS, ...toAnswerFields(formFields.data)]}
+            values={values}
+            optionsFor={({ options = [] }) =>
+              typeof options === 'string' ? references.data[options] : options
+            }
+            onSave={save}
+            onCancel={onClose}
+          />
+        </>
+      )}
+    </Modal>
+  );
+}

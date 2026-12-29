@@ -3,8 +3,18 @@ import { Link } from 'react-router-dom';
 import { formatNumber } from './format.js';
 
 const QUEUES = [
+  {
+    key: 'apostilleEnquiries',
+    label: 'New apostille enquiries',
+    to: 'legalization/applications?tab=enquiries',
+  },
+  {
+    key: 'apostilleApplications',
+    label: 'Pending apostille applications',
+    to: 'legalization/applications',
+  },
   { key: 'documentsToCheck', label: 'Documents to check', to: 'documents' },
-  { key: 'unassignedApplications', label: 'Applications with no staff', to: 'applications' },
+  { key: 'unassignedApplications', label: 'Visa applications with no staff', to: 'applications' },
   { key: 'partnerApprovals', label: 'Partners to approve', to: 'partners' },
   { key: 'refundRequests', label: 'Refund requests', to: 'payments' },
 ];
@@ -22,7 +32,7 @@ export function AttentionPanel({ attention }) {
           ? 'Nothing is waiting for you'
           : `${formatNumber(total)} ${total === 1 ? 'thing needs' : 'things need'} your attention`}
       </h2>
-      <ul className="grid grid-cols-2 gap-px border-t border-white/20 bg-white/20 xl:grid-cols-4">
+      <ul className="grid grid-cols-2 gap-px border-t border-white/20 bg-white/20 lg:grid-cols-3">
         {QUEUES.map(({ key, label, to }) => {
           const count = attention[key];
           return (

@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { createApp } from './app.js';
 import { disconnectDatabase } from './config/database.js';
 import { env } from './config/env.js';
+import { applyPendingMigrations } from './config/migrations.js';
 import { createSocketServer } from './sockets/index.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -16,6 +17,7 @@ httpServer.on('error', (error) => {
 
 httpServer.listen(env.PORT, () => {
   console.log(`Globalwayz API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+  if (env.isProduction) applyPendingMigrations();
 });
 
 let shuttingDown = false;

@@ -8,9 +8,11 @@ import {
   MessageSquare,
   Newspaper,
   Settings,
+  Stamp,
   UserCog,
   Users,
 } from 'lucide-react';
+import { LEGALIZATION_PAGES } from './legalizationPages.js';
 
 /** Drives the admin menu and routes. Replace a section's empty page when its module is built. */
 export const ADMIN_SECTIONS = Object.freeze([
@@ -82,6 +84,13 @@ export const ADMIN_SECTIONS = Object.freeze([
         icon: Globe,
         empty: 'No countries set up yet',
         purpose: 'You will set visa types, required documents and prices for each country here.',
+      },
+      {
+        path: 'legalization',
+        label: 'Apostille Management',
+        icon: Stamp,
+        // Built: the route is set in routes/routes.jsx.
+        pages: LEGALIZATION_PAGES,
       },
       {
         path: 'reports',
