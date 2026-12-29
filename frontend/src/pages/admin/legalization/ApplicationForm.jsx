@@ -25,6 +25,8 @@ export function ApplicationForm({ application, enquiry, onClose }) {
         phone: enquiry.phone,
         serviceId: enquiry.serviceId,
         countryId: enquiry.countryId,
+        originCountryId: enquiry.originCountryId,
+        stateId: enquiry.stateId,
       };
 
   const save = async (formValues) => {

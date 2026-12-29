@@ -1,12 +1,26 @@
+import { placeKey, whyHidden } from './legalization.places.js';
 import * as schemas from './legalization.validation.js';
 
 const byOrderAnd = (field) => [{ sortOrder: 'asc' }, { [field]: 'asc' }];
 const nameOf = { select: { name: true } };
 const idOnly = { select: { id: true } };
-const scopeKey = (...ids) => ids.map((id) => id ?? '-').join(':');
+const withPlaceKey = (data) => ({ ...data, scopeKey: placeKey(data) });
+const placeNames = { country: nameOf, originCountry: nameOf, state: nameOf };
+const forPlace = { include: { service: nameOf, ...placeNames }, hasPlace: true, hasContent: true };
+const placeState = { select: { name: true, slug: true, isActive: true } };
+
+/** The most specific issuing place is enough, because a state belongs to one country. */
+export const mappingKey = ({ originCountryId, stateId, cityId, visaCategoryId }) =>
+  `${cityId ?? stateId ?? originCountryId ?? '-'}:${visaCategoryId ?? '-'}`;
 
 /** Identifies the main legalization page in the SEO table. */
 export const MAIN_PAGE_KEY = 'main';
+
+const pageKey = (data) => {
+  if (!data.serviceId) return MAIN_PAGE_KEY;
+  const place = placeKey(data);
+  return place === '-:-' ? data.serviceId : `${data.serviceId}:${place}`;
+};
 
 /**
  * Everything the admin can manage. Each entry gets list, create, update, status, archive and
@@ -18,6 +32,11 @@ export const MAIN_PAGE_KEY = 'main';
  * isTree:      items can be nested through parentId
  * hasSlug:     an empty slug is filled in from the name
  * hasPublish:  has isPublished as well as isActive
+ * hasPlace:    can be limited to a destination and an issuing place, and filtered by them
+ * hasContent:  is inherited: items of a more specific place replace those of the service
+ * where:       limits the entry to some rows of its model
+ * searchWhere: used instead of searchField when more than one column is searched
+ * toItem:      changes an item before it is sent to the admin
  * check:       extra rule for saved data, returning { field, message } when it is broken
  */
 export const RESOURCES = Object.freeze({
@@ -34,17 +53,20 @@ export const RESOURCES = Object.freeze({
       category: nameOf,
       parent: nameOf,
       countries: idOnly,
+      originCountries: idOnly,
       states: idOnly,
       cities: idOnly,
     },
     isTree: true,
     hasPublish: true,
+    hasType: true,
     hasSlug: true,
-    toData: ({ countryIds, stateIds, cityIds, ...data }, { isNew }) => {
+    toData: ({ countryIds, originCountryIds, stateIds, cityIds, ...data }, { isNew }) => {
       const link = (ids) => ({ [isNew ? 'connect' : 'set']: ids.map((id) => ({ id })) });
       return {
         ...data,
         countries: link(countryIds),
+        originCountries: link(originCountryIds),
         states: link(stateIds),
         cities: link(cityIds),
       };
@@ -64,8 +86,8 @@ export const RESOURCES = Object.freeze({
     schema: schemas.priceSchema,
     parentField: 'serviceId',
     orderBy: [{ service: { sortOrder: 'asc' } }, { createdAt: 'asc' }],
-    include: { service: nameOf, country: nameOf, state: nameOf },
-    toData: (data) => ({ ...data, scopeKey: scopeKey(data.countryId, data.stateId) }),
+    ...forPlace,
+    toData: withPlaceKey,
   },
   'processing-times': {
     model: 'legalizationProcessingTime',
@@ -73,16 +95,47 @@ export const RESOURCES = Object.freeze({
     searchField: 'name',
     parentField: 'serviceId',
     orderBy: [{ service: { sortOrder: 'asc' } }, ...byOrderAnd('name')],
-    include: { service: nameOf, country: nameOf },
-    toData: (data) => ({ ...data, scopeKey: scopeKey(data.countryId) }),
+    ...forPlace,
+    toData: withPlaceKey,
   },
   mappings: {
     model: 'legalizationServiceMapping',
     schema: schemas.mappingSchema,
     parentField: 'serviceId',
     orderBy: [{ service: { sortOrder: 'asc' } }, { country: { name: 'asc' } }],
-    include: { service: nameOf, country: nameOf, state: nameOf, visaCategory: nameOf },
-    toData: (data) => ({ ...data, scopeKey: scopeKey(data.stateId, data.visaCategoryId) }),
+    include: {
+      service: {
+        select: {
+          name: true,
+          slug: true,
+          isActive: true,
+          isPublished: true,
+          category: { select: { isActive: true } },
+          countries: idOnly,
+          originCountries: idOnly,
+          states: idOnly,
+          cities: idOnly,
+        },
+      },
+      country: placeState,
+      originCountry: placeState,
+      state: placeState,
+      city: placeState,
+      visaCategory: { select: { name: true, isActive: true } },
+    },
+    searchWhere: (q) => ({
+      OR: ['service', 'country', 'originCountry', 'state', 'city', 'visaCategory'].map((relation) => ({
+        [relation]: { name: { contains: q } },
+      })),
+    }),
+    hasPlace: true,
+    hasPublish: true,
+    toData: (data) => ({ ...data, scopeKey: mappingKey(data) }),
+    toItem: ({ service, ...row }) => ({
+      ...row,
+      service: { name: service.name, slug: service.slug },
+      hiddenBecause: whyHidden(service, row),
+    }),
   },
   'visa-categories': {
     model: 'legalizationVisaCategory',
@@ -102,7 +155,7 @@ export const RESOURCES = Object.freeze({
     searchField: 'question',
     parentField: 'serviceId',
     orderBy: [{ serviceId: 'asc' }, ...byOrderAnd('question')],
-    include: { service: nameOf },
+    ...forPlace,
   },
   reviews: {
     model: 'legalizationReview',
@@ -110,7 +163,7 @@ export const RESOURCES = Object.freeze({
     searchField: 'customerName',
     parentField: 'serviceId',
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
-    include: { service: nameOf },
+    ...forPlace,
   },
   seo: {
     model: 'legalizationSeo',
@@ -118,8 +171,8 @@ export const RESOURCES = Object.freeze({
     searchField: 'title',
     parentField: 'serviceId',
     orderBy: [{ title: 'asc' }],
-    include: { service: nameOf },
-    toData: (data) => ({ ...data, pageKey: data.serviceId ?? MAIN_PAGE_KEY }),
+    ...forPlace,
+    toData: (data) => ({ ...data, pageKey: pageKey(data) }),
   },
   notifications: {
     model: 'legalizationNotification',
@@ -138,7 +191,34 @@ export const RESOURCES = Object.freeze({
     searchField: 'heading',
     parentField: 'serviceId',
     orderBy: [{ serviceId: 'asc' }, ...byOrderAnd('heading')],
-    include: { service: nameOf },
+    where: { type: { not: 'STEPS' } },
+    ...forPlace,
+  },
+  steps: {
+    model: 'legalizationPageSection',
+    schema: schemas.stepsSchema,
+    searchField: 'heading',
+    parentField: 'serviceId',
+    orderBy: [{ serviceId: 'asc' }, ...byOrderAnd('heading')],
+    where: { type: 'STEPS' },
+    ...forPlace,
+  },
+  heroes: {
+    model: 'legalizationHero',
+    schema: schemas.heroSchema,
+    searchField: 'title',
+    parentField: 'serviceId',
+    orderBy: [{ service: { sortOrder: 'asc' } }, { createdAt: 'asc' }],
+    ...forPlace,
+    toData: withPlaceKey,
+  },
+  documents: {
+    model: 'legalizationDocument',
+    schema: schemas.documentSchema,
+    searchField: 'name',
+    parentField: 'serviceId',
+    orderBy: [{ service: { sortOrder: 'asc' } }, ...byOrderAnd('name')],
+    ...forPlace,
   },
   fields: {
     model: 'legalizationField',
@@ -146,7 +226,8 @@ export const RESOURCES = Object.freeze({
     searchField: 'label',
     parentField: 'serviceId',
     orderBy: [{ serviceId: 'asc' }, ...byOrderAnd('label')],
-    include: { service: nameOf, optionList: nameOf },
+    ...forPlace,
+    include: { ...forPlace.include, optionList: nameOf },
   },
   'option-lists': {
     model: 'legalizationOptionList',
@@ -168,6 +249,7 @@ export const RESOURCES = Object.freeze({
     schema: schemas.countrySchema,
     searchField: 'name',
     orderBy: byOrderAnd('name'),
+    hasSlug: true,
   },
   states: {
     model: 'state',
@@ -176,6 +258,7 @@ export const RESOURCES = Object.freeze({
     parentField: 'countryId',
     orderBy: [{ country: { name: 'asc' } }, ...byOrderAnd('name')],
     include: { country: nameOf },
+    hasSlug: true,
   },
   cities: {
     model: 'city',
@@ -183,6 +266,7 @@ export const RESOURCES = Object.freeze({
     searchField: 'name',
     parentField: 'stateId',
     orderBy: [{ state: { name: 'asc' } }, ...byOrderAnd('name')],
-    include: { state: nameOf },
+    include: { state: { select: { name: true, slug: true } } },
+    hasSlug: true,
   },
 });

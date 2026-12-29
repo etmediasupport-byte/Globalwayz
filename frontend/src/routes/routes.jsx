@@ -58,9 +58,14 @@ export const routes = [
             lazy: page(() => import('../pages/public/legalization/LegalizationPage.jsx')),
           },
           {
-            path: `${PATHS.LEGALIZATION}/:slug`,
+            // The places are filled in on the page of a combination.
+            path: `${PATHS.LEGALIZATION}/:slug/:destination?/:originCountry?/:state?/:city?`,
             lazy: page(() => import('../pages/public/legalization/LegalizationServicePage.jsx')),
           },
+          ...[`${PATHS.DESTINATIONS}/:country`, `${PATHS.ISSUED_IN}/:state/:city?`].map((path) => ({
+            path,
+            lazy: page(() => import('../pages/public/legalization/PlacePage.jsx')),
+          })),
           { path: PATHS.UNAUTHORIZED, element: <UnauthorizedPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],

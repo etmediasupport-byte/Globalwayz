@@ -6,7 +6,7 @@ import { publicFormRateLimiter } from '../../middlewares/rateLimiter.js';
 import { validate } from '../../middlewares/validate.js';
 import { submitEnquiry } from './applications.controller.js';
 import { applicationsRouter, enquiriesRouter } from './applications.routes.js';
-import { newEnquirySchema } from './applications.validation.js';
+import { idParamsSchema, newEnquirySchema } from './applications.validation.js';
 import { uploadImage } from '../media/media.controller.js';
 import { receiveImage } from '../media/media.upload.js';
 import * as controller from './legalization.controller.js';
@@ -14,9 +14,15 @@ import { getResource } from './legalization.service.js';
 import {
   adminQuoteQuerySchema,
   archiveSchema,
+  bulkMappingSchema,
   bulkSchema,
+  copyContentSchema,
   itemParamsSchema,
+  levelsQuerySchema,
   listQuerySchema,
+  mappingSchema,
+  pageQuerySchema,
+  placeParamsSchema,
   publishSchema,
   quoteQuerySchema,
   slugParamsSchema,
@@ -30,8 +36,13 @@ export const legalizationRouter = Router();
 legalizationRouter.get('/', controller.overview);
 legalizationRouter.get(
   '/services/:slug',
-  validate({ params: slugParamsSchema }),
+  validate({ params: slugParamsSchema, query: pageQuerySchema }),
   controller.servicePage,
+);
+legalizationRouter.get(
+  '/places/:kind/:slug',
+  validate({ params: placeParamsSchema }),
+  controller.placePage,
 );
 legalizationRouter.get(
   '/services/:slug/quote',
@@ -73,6 +84,27 @@ adminRouter.get('/quote', validate({ query: adminQuoteQuerySchema }), controller
 adminRouter.post('/images', canManage, receiveImage, uploadImage);
 adminRouter.use('/enquiries', enquiriesRouter);
 adminRouter.use('/applications', applicationsRouter);
+
+adminRouter.get('/content-levels', validate({ query: levelsQuerySchema }), controller.contentLevels);
+adminRouter.post(
+  '/mappings/generate',
+  canManage,
+  validate({ body: bulkMappingSchema }),
+  controller.createMappings,
+);
+adminRouter.post(
+  '/mappings/:id/duplicate',
+  canManage,
+  validate({ params: idParamsSchema, body: mappingSchema }),
+  controller.duplicateMapping,
+);
+adminRouter.post(
+  '/:resource/copy',
+  canManage,
+  loadResource,
+  validate({ body: copyContentSchema }),
+  controller.copyContent,
+);
 
 // The same endpoints for every entry of RESOURCES.
 adminRouter

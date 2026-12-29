@@ -1,6 +1,8 @@
 import { LoadingScreen } from '../../../components/common/LoadingScreen.jsx';
 import { FeaturedServices, ServiceList } from '../../../components/legalization/ServiceList.jsx';
+import { DestinationList } from '../../../components/legalization/DestinationList.jsx';
 import { LoadError } from '../../../components/ui/LoadError.jsx';
+import { PATHS } from '../../../constants/paths.js';
 import { useLegalizationOverview } from '../../../hooks/useLegalizationOverview.js';
 import { usePageMeta } from '../../../hooks/usePageMeta.js';
 import { buildCatalogue } from '../../../utils/catalogue.js';
@@ -69,6 +71,17 @@ export default function LegalizationPage() {
         {buildCatalogue(data.categories, data.services).map((category) => (
           <Category key={category.id} category={category} />
         ))}
+        {data.destinations?.length > 0 && (
+          <section>
+            <h2 className="mb-5 text-3xl font-extrabold">Choose your destination</h2>
+            <DestinationList
+              destinations={data.destinations.map((country) => ({
+                ...country,
+                to: `${PATHS.DESTINATIONS}/${country.slug}`,
+              }))}
+            />
+          </section>
+        )}
         <PageSections sections={data.sections.filter((section) => section !== intro)} />
         <Faqs faqs={data.faqs} />
         <Reviews reviews={data.reviews} />

@@ -1,5 +1,12 @@
 import { AppError } from '../../utils/AppError.js';
 import { slugify } from '../../utils/slugify.js';
+import {
+  byCloseness,
+  completeOrigin,
+  offerOf,
+  pickClosest,
+  validMappings,
+} from './legalization.places.js';
 import { calculateQuote } from './legalization.pricing.js';
 import * as repository from './legalization.repository.js';
 import { MAIN_PAGE_KEY, RESOURCES } from './legalization.resources.js';
@@ -36,22 +43,35 @@ const PUBLISH_FILTERS = {
   draft: { isPublished: false, archivedAt: null },
 };
 
-export async function listItems(resource, { q, parentId, status, type, page }) {
-  const { searchField, parentField, parentWhere, hasPublish } = resource;
+/** "none" asks for items that are not limited to a place of that kind. */
+const placeFilter = (filters) =>
+  Object.fromEntries(
+    ['countryId', 'originCountryId', 'stateId']
+      .filter((key) => filters[key])
+      .map((key) => [key, filters[key] === 'none' ? null : filters[key]]),
+  );
+
+const toItem = (resource, item) => resource.toItem?.(item) ?? item;
+
+export async function listItems(resource, { q, parentId, status, type, page, ...filters }) {
+  const { searchField, searchWhere, parentField, parentWhere, hasPublish } = resource;
   const statusFilters = { ...STATUS_FILTERS, ...(hasPublish && PUBLISH_FILTERS) };
   const where = {
+    ...resource.where,
+    ...(resource.hasPlace && placeFilter(filters)),
     ...(statusFilters[status] ?? { archivedAt: null }),
-    ...(type && hasPublish && { type }),
+    ...(type && resource.hasType && { type }),
     ...(parentId && parentWhere?.(parentId)),
     ...(q && searchField && { [searchField]: { contains: q } }),
+    ...(q && searchWhere?.(q)),
     ...(parentId && parentField && { [parentField]: parentId }),
   };
-  const result = await repository.listItems(resource, {
+  const { items, total } = await repository.listItems(resource, {
     where,
     skip: (page - 1) * PAGE_SIZE,
     take: PAGE_SIZE,
   });
-  return toPage(result, page);
+  return toPage({ items: items.map((item) => toItem(resource, item)), total }, page);
 }
 
 const MAX_DEPTH = 10;
@@ -72,7 +92,7 @@ async function assertValidParent(resource, id, parentId) {
 
 /** Adds a number when the address is taken: birth-certificate, then birth-certificate-2. */
 async function uniqueSlug(resource, name) {
-  const base = slugify(name).slice(0, 110) || 'service';
+  const base = slugify(name).slice(0, 110) || (resource.hasPublish ? 'service' : 'place');
   const taken = new Set(await repository.findSlugsLike(resource, base));
   if (!taken.has(base)) return base;
   let number = 2;
@@ -80,7 +100,11 @@ async function uniqueSlug(resource, name) {
   return `${base}-${number}`;
 }
 
-const toData = (resource, input, isNew) => resource.toData?.(input, { isNew }) ?? input;
+/** What is saved for the values of a form. */
+export async function toData(resource, input, isNew) {
+  const complete = resource.hasPlace ? await completeOrigin(input) : input;
+  return resource.toData?.(complete, { isNew }) ?? complete;
+}
 
 async function findItem(resource, id) {
   const item = await repository.findItem(resource, id);
@@ -106,7 +130,7 @@ const assertNotFixed = (resource) => {
 export async function createItem(resource, input) {
   assertNotFixed(resource);
   await assertValidParent(resource, null, input.parentId);
-  const data = toData(resource, input, true);
+  const data = await toData(resource, input, true);
   if (resource.hasSlug) data.slug ??= await uniqueSlug(resource, input.name);
   return repository.createItem(resource, data);
 }
@@ -114,7 +138,7 @@ export async function createItem(resource, input) {
 export async function updateItem(resource, id, input) {
   const current = await findEditable(resource, id, input);
   await assertValidParent(resource, id, input.parentId);
-  const data = toData(resource, input, false);
+  const data = await toData(resource, input, false);
   if (resource.hasSlug) data.slug ??= current.slug; // Existing links keep working.
   return repository.updateItem(resource, id, data);
 }
@@ -153,7 +177,7 @@ export async function changeItems(resource, { ids, action }) {
 export async function getItem(resource, id) {
   const { items } = await repository.listItems(resource, { where: { id }, skip: 0, take: 1 });
   if (items.length === 0) throw notFound();
-  return items[0];
+  return toItem(resource, items[0]);
 }
 
 /** Archiving also hides the item, and it stays hidden after it is restored. */
@@ -222,19 +246,25 @@ const toFormField = ({ optionList, ...field }) => ({
   options: optionList?.options ?? [],
 });
 
-export const getFormFields = async (serviceId) =>
-  (await repository.findActiveFields(serviceId)).map(toFormField);
+/** Questions for every service come first in any case; a service's own questions are inherited. */
+export async function getFormFields(serviceId, choices) {
+  const fields = await repository.findActiveFields(serviceId, choices);
+  if (!serviceId) return fields.map(toFormField);
+  const own = new Set(pickClosest(fields.filter((field) => field.serviceId)));
+  return fields.filter((field) => !field.serviceId || own.has(field)).map(toFormField);
+}
 
 // --- Public ---
 
 export async function getOverview() {
-  const [services, categories, content, seo] = await Promise.all([
+  const [services, categories, destinations, content, seo] = await Promise.all([
     repository.findVisibleServices(),
     repository.findActiveCategories(),
-    repository.findActiveContent(null),
+    repository.findDestinations(),
+    repository.findMainContent(),
     repository.findActiveSeo(MAIN_PAGE_KEY),
   ]);
-  return { services, categories, ...content, meta: toMeta(seo) };
+  return { services, categories, destinations, ...content, meta: toMeta(seo) };
 }
 
 const toMeta = (seo) =>
@@ -246,38 +276,151 @@ export async function findPublicService(slug) {
   return service;
 }
 
-const serviceMeta = (seo, { name, summary }) =>
-  toMeta(seo) ?? { title: `${name} | Globalwayz`, description: summary, isIndexed: true };
+const originName = ({ city, state, originCountry }) =>
+  [city, state, originCountry]
+    .filter(Boolean)
+    .map(({ name }) => name)
+    .join(', ');
 
-export async function getServicePage(slug) {
+/** The last part of a combination's address, such as "france/india/kerala". */
+const placePath = ({ country, originCountry, state, city }) =>
+  [country, originCountry, state, city]
+    .filter(Boolean)
+    .map(({ slug }) => slug)
+    .join('/');
+
+/**
+ * Finds a service, and the places when the address names a combination. Throws when any of them,
+ * or the combination itself, is not published, active and valid.
+ */
+async function findPage(slug, address) {
   const service = await findPublicService(slug);
-  const [content, fields, choices, availability, seo] = await Promise.all([
-    repository.findActiveContent(service.id),
-    getFormFields(service.id),
-    repository.findActiveChoices(),
-    repository.findAvailability(service.id),
-    repository.findActiveSeo(service.id),
-  ]);
-  const { countryIds, stateIds, cityIds } = availability;
-  const allowed = (items, ids) =>
-    ids.length === 0 ? items : items.filter(({ id }) => ids.includes(id));
-  const { parent } = service;
+  const offer = await repository.findOffer(service.id);
+  if (!Object.values(address).some(Boolean)) return { service, offer, places: null, choices: {} };
+
+  const places = await repository.findPlaces(address);
+  const { country, originCountry, state, city } = places;
+  const isFound =
+    country &&
+    Boolean(address.originCountry) === Boolean(originCountry) &&
+    Boolean(address.state) === Boolean(state) &&
+    Boolean(address.city) === Boolean(city) &&
+    (!state || state.countryId === originCountry?.id) &&
+    (!city || city.stateId === state?.id);
+  if (!isFound) throw notFound();
+
+  const choices = {
+    countryId: country.id,
+    originCountryId: originCountry?.id ?? null,
+    stateId: state?.id ?? null,
+    cityId: city?.id ?? null,
+  };
+  if (!offer.hasMappings || !offerOf(offer)(choices)) throw notFound();
+  return { service, offer, places, choices };
+}
+
+async function pageMeta({ service, places, choices }) {
+  const seo = pickClosest(await repository.findServiceSeo(service.id, choices))[0];
+  if (seo) return toMeta(seo);
+  const origin = places && originName(places);
+  const title = [
+    service.name,
+    places && ` for ${places.country.name}`,
+    origin && `, issued in ${origin}`,
+  ];
   return {
-    ...service,
+    title: `${title.filter(Boolean).join('')} | Globalwayz`,
+    description: service.summary,
+    isIndexed: true,
+  };
+}
+
+/** Each part comes from the most specific place that fills it in, and last from the service. */
+function mergeHero({ name, summary, description, heroImage }, heroes) {
+  const levels = [...byCloseness(heroes), { title: name, summary, description, image: heroImage }];
+  const part = (key) => levels.find((level) => level[key])?.[key] ?? null;
+  return {
+    title: part('title'),
+    summary: part('summary'),
+    description: part('description'),
+    image: part('image'),
+  };
+}
+
+/** Steps and other sections are inherited separately, and shown in their saved order. */
+function mergeSections(sections) {
+  const isSteps = ({ type }) => type === 'STEPS';
+  const shown = new Set([
+    ...pickClosest(sections.filter(isSteps)),
+    ...pickClosest(sections.filter((section) => !isSteps(section))),
+  ]);
+  return sections.filter((section) => shown.has(section));
+}
+
+/** Links to the destinations of a service, or from a combination to its more specific ones. */
+function linkedCombinations(offer, places) {
+  const links = new Map();
+  const start = places && `${placePath(places)}/`;
+  for (const row of validMappings(offer)) {
+    const { name, isoCode, flag, slug, sortOrder } = row.country;
+    if (!places) {
+      links.set(slug, { path: slug, name, isoCode, flag, sortOrder });
+    } else if (placePath(row).startsWith(start)) {
+      links.set(placePath(row), { path: placePath(row), name: originName(row), sortOrder: 0 });
+    }
+  }
+  return [...links.values()]
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+    .map(({ path, name, isoCode, flag }) => ({ path, name, isoCode, flag }));
+}
+
+export async function getServicePage(slug, address = {}) {
+  const page = await findPage(slug, address);
+  const { service, offer, places, choices } = page;
+  const [content, fields, lists, meta] = await Promise.all([
+    repository.findServiceContent(service.id, choices),
+    getFormFields(service.id, choices),
+    repository.findActiveChoices(),
+    pageMeta(page),
+  ]);
+  const { parent, heroImage, ...details } = service;
+  const isOffered = offerOf(offer);
+  return {
+    ...details,
     parent:
       parent?.isActive && parent.isPublished ? { name: parent.name, slug: parent.slug } : null,
-    ...content,
-    ...choices,
-    countries: allowed(choices.countries, countryIds),
-    states: allowed(choices.states, stateIds),
-    cities: allowed(choices.cities, cityIds),
-    translationOptions: choices.translationOptions.map((option) => ({
+    hero: mergeHero({ ...details, heroImage }, content.heroes),
+    // null on the page of the service itself.
+    place: places && {
+      destination: places.country,
+      originName: originName(places) || null,
+      originPath:
+        places.state &&
+        [places.state, places.city]
+          .filter(Boolean)
+          .map((item) => item.slug)
+          .join('/'),
+      choices,
+    },
+    combinations: linkedCombinations(offer, places),
+    documents: pickClosest(content.documents),
+    sections: mergeSections(content.sections),
+    faqs: pickClosest(content.faqs),
+    reviews: pickClosest(content.reviews),
+    fields,
+    countries: lists.countries.filter(({ id }) => isOffered({ countryId: id })),
+    originCountries: lists.countries.filter(({ id }) => isOffered({ originCountryId: id })),
+    states: lists.states.filter(({ id, countryId }) =>
+      isOffered({ originCountryId: countryId, stateId: id }),
+    ),
+    cities: lists.cities.filter(({ id, stateId }) => isOffered({ stateId, cityId: id })),
+    visaCategories: lists.visaCategories.filter(({ id }) => isOffered({ visaCategoryId: id })),
+    translationOptions: lists.translationOptions.map((option) => ({
       id: option.id,
       name: translationName(option),
       pricePerPage: option.pricePerPage,
     })),
-    fields,
-    meta: serviceMeta(seo, service),
+    meta,
   };
 }
 
@@ -286,12 +429,86 @@ export async function getQuote(slug, choices) {
   return calculateQuote(id, choices);
 }
 
+async function findPublicPlace(kind, slug) {
+  const place = await repository.findPlacePage(kind, slug);
+  if (!place) throw notFound();
+  return place;
+}
+
+const placeMeta = (kind, { name, description, seoTitle, seoDescription }) => ({
+  title:
+    seoTitle ??
+    (kind === 'countries' ? `Documents for use in ${name}` : `Documents issued in ${name}`) +
+      ' | Globalwayz',
+  description: seoDescription ?? description?.slice(0, 160) ?? '',
+  isIndexed: true,
+});
+
+const PLACE_CHOICES = {
+  countries: ({ id }) => ({ countryId: id }),
+  states: ({ id, countryId }) => ({ originCountryId: countryId, stateId: id }),
+  cities: ({ id, state }) => ({
+    originCountryId: state.countryId,
+    stateId: state.id,
+    cityId: id,
+  }),
+};
+
+/** A destination, or an issuing state or city, with the services offered for it. */
+export async function getPlacePage(kind, slug) {
+  const { seoTitle, seoDescription, ...place } = await findPublicPlace(kind, slug);
+  const choices = PLACE_CHOICES[kind](place);
+  const offers = await repository.findVisibleOffers(choices);
+  return {
+    ...place,
+    services: offers
+      .filter((offer) => offerOf(offer)(choices))
+      .map(({ id, name, slug: serviceSlug, icon, type, summary, hasMappings }) => ({
+        id,
+        name,
+        icon,
+        type,
+        summary,
+        // Only a service with combinations has a page for this destination.
+        slug: kind === 'countries' && hasMappings ? `${serviceSlug}/${place.slug}` : serviceSlug,
+      })),
+    meta: placeMeta(kind, { ...place, seoTitle, seoDescription }),
+  };
+}
+
+const PAGE_META = [
+  [/^\/legalization$/, async () => toMeta(await repository.findActiveSeo(MAIN_PAGE_KEY))],
+  [
+    /^\/legalization\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?(?:\/([a-z0-9-]+))?(?:\/([a-z0-9-]+))?(?:\/([a-z0-9-]+))?$/,
+    async (slug, destination, originCountry, state, city) =>
+      pageMeta(await findPage(slug, { destination, originCountry, state, city })),
+  ],
+  [
+    /^\/destinations\/([a-z0-9-]+)$/,
+    async (slug) => placeMeta('countries', await findPublicPlace('countries', slug)),
+  ],
+  [
+    /^\/issued-in\/([a-z0-9-]+)$/,
+    async (slug) => placeMeta('states', await findPublicPlace('states', slug)),
+  ],
+  [
+    /^\/issued-in\/[a-z0-9-]+\/([a-z0-9-]+)$/,
+    async (slug) => placeMeta('cities', await findPublicPlace('cities', slug)),
+  ],
+];
+
 /** The title and description of a page address, or null to keep the website's defaults. */
 export async function getPageMeta(pagePath) {
-  const match = /^\/legalization(?:\/([a-z0-9-]+))?\/?$/.exec(pagePath);
-  if (!match) return null;
-  if (!match[1]) return toMeta(await repository.findActiveSeo(MAIN_PAGE_KEY));
-
-  const service = await repository.findVisibleServiceBySlug(match[1]);
-  return service && serviceMeta(await repository.findActiveSeo(service.id), service);
+  const address = pagePath.replace(/\/$/, '');
+  for (const [pattern, findMeta] of PAGE_META) {
+    const match = pattern.exec(address);
+    if (!match) continue;
+    try {
+      return await findMeta(...match.slice(1));
+    } catch (error) {
+      if (error instanceof AppError && error.statusCode === 404) return null;
+      throw error;
+    }
+  }
+  return null;
 }

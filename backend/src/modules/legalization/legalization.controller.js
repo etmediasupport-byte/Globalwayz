@@ -1,4 +1,5 @@
 import { isEmailConfigured } from '../../integrations/email/mailer.js';
+import * as combinations from './legalization.combinations.js';
 import { calculateQuote } from './legalization.pricing.js';
 import * as service from './legalization.service.js';
 
@@ -49,6 +50,31 @@ export async function deleteItem(req, res) {
   res.json({ success: true });
 }
 
+// --- Admin: combinations ---
+
+export async function createMappings(req, res) {
+  const result = await combinations.createMappings(req.validated.body);
+  res.status(201).json({ success: true, ...result });
+}
+
+export async function duplicateMapping(req, res) {
+  const { params, body } = req.validated;
+  const id = await combinations.duplicateMapping(params.id, body);
+  res.status(201).json({ success: true, id });
+}
+
+export async function contentLevels(req, res) {
+  res.json({ success: true, levels: await combinations.getContentLevels(req.validated.query) });
+}
+
+export async function copyContent(req, res) {
+  const { from, to } = req.validated.body;
+  const count = await combinations.copyContent(req.resource, from, to);
+  res.status(201).json({ success: true, count });
+}
+
+// --- Admin: everything else ---
+
 export async function references(req, res) {
   res.json({ success: true, references: await service.getReferences() });
 }
@@ -78,7 +104,13 @@ export async function overview(req, res) {
 }
 
 export async function servicePage(req, res) {
-  res.json({ success: true, service: await service.getServicePage(req.validated.params.slug) });
+  const { params, query } = req.validated;
+  res.json({ success: true, service: await service.getServicePage(params.slug, query) });
+}
+
+export async function placePage(req, res) {
+  const { kind, slug } = req.validated.params;
+  res.json({ success: true, place: await service.getPlacePage(kind, slug) });
 }
 
 export async function quote(req, res) {

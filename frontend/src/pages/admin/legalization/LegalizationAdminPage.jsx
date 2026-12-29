@@ -1,8 +1,10 @@
 import { useParams, useSearchParams } from 'react-router-dom';
+import { ToggleButton } from '../../../components/ui/ToggleButton.jsx';
 import { LEGALIZATION_PAGES } from '../../../constants/legalizationPages.js';
 import { NotFoundPage } from '../../errors/NotFoundPage.jsx';
 import { Applications } from './Applications.jsx';
 import { Calculator } from './Calculator.jsx';
+import { CombinationEditor } from './CombinationEditor.jsx';
 import { EmailNotice } from './EmailNotice.jsx';
 import { Enquiries } from './Enquiries.jsx';
 import { FormPreview } from './FormPreview.jsx';
@@ -37,6 +39,7 @@ export default function LegalizationAdminPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const page = LEGALIZATION_PAGES.find((item) => item.path === path);
   if (itemId && path === 'services') return <ServiceEditor key={itemId} id={itemId} />;
+  if (itemId && path === 'service-mapping') return <CombinationEditor key={itemId} id={itemId} />;
   if (!page || itemId) return <NotFoundPage />;
 
   const requested = searchParams.get('tab');
@@ -51,15 +54,9 @@ export default function LegalizationAdminPage() {
       {page.tabs.length > 1 && (
         <div className="mb-5 flex flex-wrap gap-2">
           {page.tabs.map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={item === tab}
-              onClick={() => setSearchParams({ tab: item })}
-              className="min-h-11 rounded-lg border border-line bg-white px-4 font-medium transition-colors hover:border-primary aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-white"
-            >
+            <ToggleButton key={item} isOn={item === tab} onClick={() => setSearchParams({ tab: item })}>
               {(VIEWS[item] ?? LEGALIZATION_RESOURCES[item]).label}
-            </button>
+            </ToggleButton>
           ))}
         </div>
       )}

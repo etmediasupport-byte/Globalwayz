@@ -7,7 +7,8 @@ vi.mock('../../src/modules/legalization/applications.repository.js');
 
 const { createApp } = await import('../../src/app.js');
 const { getSessionUser } = await import('../../src/modules/auth/auth.service.js');
-const { isOffered, pickPrice } = await import('../../src/modules/legalization/legalization.pricing.js');
+const { pickPrice } = await import('../../src/modules/legalization/legalization.pricing.js');
+const { isOffered, whyHidden } = await import('../../src/modules/legalization/legalization.places.js');
 const { fillTemplate } = await import('../../src/modules/legalization/legalization.notifications.js');
 const { checkAnswers } = await import('../../src/modules/legalization/applications.validation.js');
 const { applyPageMeta } = await import('../../src/middlewares/serveFrontend.js');
@@ -26,6 +27,9 @@ beforeEach(() => {
   repository.listItems.mockResolvedValue({ items: [], total: 0 });
   repository.createItem.mockImplementation(async (resource, data) => data);
   repository.findItem.mockResolvedValue({ id: ID, archivedAt: new Date() });
+  repository.createRows.mockImplementation(async (entries) =>
+    entries.reduce((total, { rows }) => total + rows.length, 0),
+  );
   applications.listApplications.mockResolvedValue({ items: [], total: 0 });
   applications.listEnquiries.mockResolvedValue({ items: [], total: 0 });
 });
@@ -246,17 +250,46 @@ it('fills in email templates', () => {
 });
 
 describe('prices', () => {
-  it('offers a service everywhere until it is limited', () => {
-    const anywhere = { countryIds: [], stateIds: [], cityIds: [] };
-    const mapping = { countryId: 'c', stateId: null, visaCategoryId: 'v' };
-    expect(isOffered(anywhere, [], { countryId: 'x' })).toBe(true);
-    expect(isOffered({ ...anywhere, countryIds: ['c'] }, [], { countryId: 'x' })).toBe(false);
-    expect(isOffered({ ...anywhere, cityIds: ['y'] }, [], { cityId: 'z' })).toBe(false);
-    expect(isOffered({ ...anywhere, stateIds: ['s'] }, [], {})).toBe(true);
+  const LIVE = { isActive: true, isPublished: true, category: { isActive: true } };
+  const place = (id, isActive = true) => ({ id, name: id, slug: id, isActive });
+  const row = (countryId, stateId = null, extra) => ({
+    isActive: true,
+    isPublished: true,
+    countryId,
+    country: place(countryId),
+    originCountryId: stateId && 'india',
+    originCountry: stateId && place('india'),
+    stateId,
+    state: stateId && place(stateId),
+    ...extra,
+  });
+  const offer = (mappings, extra) => ({ ...LIVE, mappings, hasMappings: mappings.length > 0, ...extra });
 
-    expect(isOffered(anywhere, [mapping], { countryId: 'x' })).toBe(true);
-    expect(isOffered(anywhere, [mapping], { countryId: 'c' })).toBe(true);
-    expect(isOffered(anywhere, [mapping], { countryId: 'c', visaCategoryId: 'w' })).toBe(false);
+  it('offers a service by its lists until it has combinations', () => {
+    expect(isOffered(offer([]), { countryId: 'x' })).toBe(true);
+    expect(isOffered(offer([], { countries: [{ id: 'c' }] }), { countryId: 'x' })).toBe(false);
+    expect(isOffered(offer([], { originCountries: [{ id: 'c' }] }), { originCountryId: 'x' })).toBe(false);
+    expect(isOffered(offer([], { states: [{ id: 's' }] }), {})).toBe(true);
+
+    const mapped = offer([row('uae'), row('france', 'kerala')]);
+    expect(isOffered(mapped, {})).toBe(true);
+    expect(isOffered(mapped, { countryId: 'peru' })).toBe(false);
+    expect(isOffered(mapped, { countryId: 'uae', stateId: 'goa' })).toBe(true);
+    expect(isOffered(mapped, { countryId: 'france' })).toBe(true);
+    expect(isOffered(mapped, { countryId: 'france', stateId: 'goa' })).toBe(false);
+  });
+
+  it.each([
+    ['a draft', row('uae', null, { isPublished: false }), {}],
+    ['an inactive combination', row('uae', null, { isActive: false }), {}],
+    ['an inactive destination', row('uae', null, { country: place('uae', false) }), {}],
+    ['an inactive state', row('uae', 'goa', { state: place('goa', false) }), {}],
+    ['a destination the service excludes', row('uae'), { countries: [{ id: 'france' }] }],
+  ])('never offers %s', (name, mapping, service) => {
+    expect(isOffered(offer([mapping], service), { countryId: 'uae' })).toBe(false);
+    expect(whyHidden({ ...LIVE, ...service }, mapping)).toBeTruthy();
+    expect(whyHidden(LIVE, row('uae', 'goa'))).toBeNull();
+    expect(whyHidden({ ...LIVE, isPublished: false }, row('uae'))).toBe('The service is a draft');
   });
 
   it('uses the most specific price', () => {
@@ -275,5 +308,158 @@ describe('prices', () => {
     repository.findVisibleServiceBySlug.mockResolvedValue(null);
     const response = await request(app).get('/api/v1/legalization/services/hidden/quote');
     expect(response.status).toBe(404);
+  });
+});
+
+describe('combinations', () => {
+  const guid = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+  const [SERVICE, OTHER, UAE, FRANCE, INDIA, KERALA, GOA, KOCHI] = [1, 2, 3, 4, 5, 6, 7, 8].map(guid);
+
+  beforeEach(() => {
+    as('SUPER_ADMIN');
+    repository.findState.mockImplementation(async (id) => ({ id, countryId: INDIA }));
+    repository.findCity.mockImplementation(async (id) => ({ id, stateId: KERALA }));
+  });
+  const generate = (body) => request(app).post(`${ADMIN}/mappings/generate`).send(body);
+
+  it('maps in bulk, using only the most specific issuing places', async () => {
+    const response = await generate({
+      serviceIds: [SERVICE, OTHER],
+      countryIds: [UAE, FRANCE],
+      originCountryIds: [INDIA],
+      stateIds: [KERALA, GOA],
+      cityIds: [KOCHI],
+    });
+    expect(response.body).toMatchObject({ created: 8, existing: 0 });
+    const [[{ rows }]] = repository.createRows.mock.calls[0];
+    expect(rows.slice(0, 2)).toMatchObject([
+      { cityId: KOCHI, stateId: KERALA, originCountryId: INDIA, scopeKey: `${KOCHI}:-` },
+      { stateId: GOA, originCountryId: INDIA, scopeKey: `${GOA}:-`, isPublished: false },
+    ]);
+  });
+
+  it('refuses empty and very large selections, and staff', async () => {
+    expect((await generate({ serviceIds: [SERVICE], countryIds: [] })).status).toBe(422);
+    const many = Array.from({ length: 101 }, (_, index) => guid(100 + index));
+    expect((await generate({ serviceIds: many, countryIds: many })).body.code).toBe('TOO_MANY');
+    as('STAFF');
+    expect((await generate({ serviceIds: [SERVICE], countryIds: [UAE] })).status).toBe(403);
+  });
+
+  it('stores a state with its country, and refuses a state of another country', async () => {
+    const send = (body) => request(app).post(`${ADMIN}/faqs`).send({ question: 'Q', answer: 'A', ...body });
+    const saved = await send({ serviceId: SERVICE, stateId: KERALA });
+    expect(saved.body.item).toMatchObject({ stateId: KERALA, originCountryId: INDIA, countryId: null });
+    const wrong = await send({ serviceId: SERVICE, stateId: KERALA, originCountryId: FRANCE });
+    expect(wrong.body.details[0].field).toBe('body.stateId');
+    expect((await send({ countryId: UAE })).body.details[0].field).toBe('body.serviceId');
+  });
+
+  it('duplicates a combination with its content, but never over existing content', async () => {
+    repository.findItem.mockResolvedValue({ serviceId: SERVICE, countryId: UAE, originCountryId: null, stateId: null });
+    repository.countItems.mockImplementation(async ({ model }) => (model === 'legalizationFaq' ? 1 : 0));
+    repository.findRows.mockImplementation(async ({ model }) =>
+      ['legalizationFaq', 'legalizationPrice'].includes(model)
+        ? [{ id: 'old', serviceId: SERVICE, countryId: UAE, serviceFee: '5', scopeKey: `${UAE}:-` }]
+        : [],
+    );
+    const response = await request(app)
+      .post(`${ADMIN}/mappings/${ID}/duplicate`)
+      .send({ serviceId: SERVICE, countryId: FRANCE });
+    expect(response.status).toBe(201);
+    const entries = repository.createRows.mock.calls[0][0].filter(({ rows }) => rows.length > 0);
+    expect(entries.map(({ resource }) => resource.model)).toEqual([
+      'legalizationServiceMapping',
+      'legalizationPrice',
+    ]);
+    expect(entries[1].rows[0]).toMatchObject({ id: undefined, countryId: FRANCE, scopeKey: `${FRANCE}:-` });
+  });
+});
+
+describe('content inheritance', () => {
+  const row = (id, countryId, stateId, extra) => ({
+    id,
+    countryId,
+    stateId,
+    originCountryId: stateId && 'india',
+    ...extra,
+  });
+  const service = {
+    id: 's',
+    slug: 'degree',
+    name: 'Degree',
+    summary: 'Service summary',
+    description: 'Service text',
+    heroImage: null,
+    parent: null,
+  };
+  const uae = { id: 'uae', name: 'UAE', slug: 'uae', isActive: true, sortOrder: 0 };
+  const mapping = {
+    isActive: true,
+    isPublished: true,
+    countryId: 'uae',
+    country: uae,
+  };
+
+  beforeEach(() => {
+    repository.findVisibleServiceBySlug.mockResolvedValue(service);
+    repository.findOffer.mockResolvedValue({ hasMappings: true, mappings: [mapping] });
+    repository.findPlaces.mockResolvedValue({ country: uae, originCountry: null, state: null, city: null });
+    repository.findServiceSeo.mockResolvedValue([]);
+    repository.findActiveFields.mockResolvedValue([
+      { id: 'everyone', serviceId: null },
+      { id: 'service', ...row('service', null, null), serviceId: 's' },
+      { ...row('uae', 'uae', null), serviceId: 's' },
+    ]);
+    repository.findActiveChoices.mockResolvedValue({
+      countries: [uae, { id: 'peru', name: 'Peru' }],
+      states: [],
+      cities: [],
+      visaCategories: [],
+      translationOptions: [],
+    });
+    repository.findServiceContent.mockResolvedValue({
+      heroes: [
+        row('h1', 'uae', null, { title: 'For the UAE' }),
+        row('h2', null, 'kerala', { title: 'From Kerala', summary: 'State summary' }),
+      ],
+      sections: [
+        row('service steps', null, null, { type: 'STEPS' }),
+        row('service text', null, null, { type: 'TEXT' }),
+        row('uae text', 'uae', null, { type: 'LIST' }),
+      ],
+      faqs: [row('general', null, null), row('state', null, 'kerala'), row('both', 'uae', 'kerala')],
+      reviews: [row('general', null, null), row('state', null, 'kerala')],
+      documents: [],
+    });
+  });
+  const ids = (items) => items.map(({ id }) => id);
+  const open = (query = '') => request(app).get(`/api/v1/legalization/services/degree${query}`);
+
+  it('uses the closest level of each kind of content', async () => {
+    const { body } = await open('?destination=uae');
+    expect(body.service.hero).toMatchObject({
+      title: 'For the UAE',
+      summary: 'State summary',
+      description: 'Service text',
+    });
+    expect(ids(body.service.sections)).toEqual(['service steps', 'uae text']);
+    expect(ids(body.service.faqs)).toEqual(['both']);
+    expect(ids(body.service.reviews)).toEqual(['state']);
+    expect(ids(body.service.fields)).toEqual(['everyone', 'uae']);
+    expect(ids(body.service.countries)).toEqual(['uae']);
+    expect(body.service.meta.title).toBe('Degree for UAE | Globalwayz');
+  });
+
+  it('has pages only for published combinations of active places', async () => {
+    expect((await open()).body.service.combinations).toMatchObject([{ path: 'uae' }]);
+    expect((await open('?state=kerala')).status).toBe(404);
+
+    repository.findOffer.mockResolvedValue({ hasMappings: true, mappings: [{ ...mapping, isPublished: false }] });
+    expect((await open('?destination=uae')).status).toBe(404);
+    expect((await open()).body.service.combinations).toEqual([]);
+
+    repository.findOffer.mockResolvedValue({ hasMappings: false, mappings: [] });
+    expect((await open('?destination=uae')).status).toBe(404);
   });
 });

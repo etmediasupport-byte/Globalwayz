@@ -181,8 +181,9 @@ it('creates a service in a subcategory, available in chosen countries', async ()
   fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Passport' } });
   fireEvent.change(screen.getByLabelText('Parent category'), { target: { value: 'c1' } });
   fireEvent.change(await screen.findByLabelText(/^Subcategory/), { target: { value: 'c2' } });
-  expect(screen.queryByRole('checkbox', { name: 'Peru' })).toBeNull();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'France' }));
+  const destinations = within(screen.getByRole('group', { name: /^Destination countries/ }));
+  expect(destinations.queryByRole('checkbox', { name: 'Peru' })).toBeNull();
+  fireEvent.click(destinations.getByRole('checkbox', { name: 'France' }));
   fireEvent.click(screen.getByRole('radio', { name: 'globe' }));
   await click('Save');
   await waitFor(() =>
@@ -193,6 +194,7 @@ it('creates a service in a subcategory, available in chosen countries', async ()
         name: 'Passport',
         categoryId: 'c2',
         countryIds: ['k1'],
+        originCountryIds: [],
         icon: 'globe',
         isPublished: false,
         isActive: true,
@@ -259,4 +261,145 @@ it('says when emails cannot be sent', async () => {
   service.listItems.mockResolvedValue(page());
   open('notifications');
   expect(await screen.findByText('No emails are being sent.')).toBeTruthy();
+});
+
+const PLACES = {
+  services: [{ id: 's1', name: 'Apostille', isActive: true }],
+  categories: [],
+  countries: [
+    { id: 'uae', name: 'UAE', isActive: true },
+    { id: 'in', name: 'India', isActive: true },
+    { id: 'fr', name: 'France', isActive: true },
+  ],
+  states: [
+    { id: 'kl', name: 'Kerala', countryId: 'in', isActive: true },
+    { id: 'goa', name: 'Goa', countryId: 'in', isActive: true },
+    { id: 'idf', name: 'Paris Region', countryId: 'fr', isActive: true },
+  ],
+  cities: [],
+  visaCategories: [],
+};
+const MAPPING = {
+  id: 'm1',
+  serviceId: 's1',
+  service: { name: 'Apostille', slug: 'apostille' },
+  countryId: 'uae',
+  country: { name: 'UAE', slug: 'uae' },
+  originCountryId: 'in',
+  originCountry: { name: 'India', slug: 'india' },
+  stateId: 'kl',
+  state: { name: 'Kerala', slug: 'kerala' },
+  cityId: null,
+  city: null,
+  visaCategoryId: null,
+  visaCategory: null,
+  isActive: true,
+  isPublished: true,
+  hiddenBecause: 'UAE is inactive',
+  archivedAt: null,
+};
+const MAPPING_NAME = 'Apostille for UAE, issued in Kerala, India';
+
+it('maps services to places in bulk, dropping states of a country that was unticked', async () => {
+  service.getReferences.mockResolvedValue(PLACES);
+  service.listItems.mockResolvedValue(page());
+  service.createMappings.mockResolvedValue({ created: 2, existing: 0 });
+  open('service-mapping');
+  await click('Map in bulk');
+  const list = (name) => within(screen.getByRole('group', { name }));
+  const tick = (group, name) => fireEvent.click(list(group).getByRole('checkbox', { name }));
+
+  tick(/^Services/, 'Apostille');
+  tick(/^Destination countries/, 'UAE');
+  expect(screen.queryByRole('group', { name: /^Issuing states/ })).toBeNull();
+  tick(/^Issuing countries/, 'India');
+  tick(/^Issuing countries/, 'France');
+  tick(/^Issuing states/, 'Paris Region, France');
+  tick(/^Issuing countries/, 'France');
+  await click('Select all issuing states');
+  await click('Add combinations');
+  await waitFor(() =>
+    expect(service.createMappings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serviceIds: ['s1'],
+        countryIds: ['uae'],
+        originCountryIds: ['in'],
+        stateIds: ['kl', 'goa'],
+        isPublished: false,
+      }),
+    ),
+  );
+});
+
+it('says why a combination is hidden, and duplicates it with its content', async () => {
+  service.getReferences.mockResolvedValue(PLACES);
+  service.listItems.mockResolvedValue(page(MAPPING));
+  open('service-mapping');
+  expect(await screen.findByText('UAE is inactive')).toBeTruthy();
+  await click(`Duplicate ${MAPPING_NAME}`);
+  type('Destination country', 'fr');
+  type('Issuing country', 'fr');
+  await click('Save');
+  await waitFor(() =>
+    expect(service.duplicateMapping).toHaveBeenCalledWith(
+      'm1',
+      // The state belonged to India, so it is not kept.
+      expect.objectContaining({ countryId: 'fr', originCountryId: 'fr', stateId: '' }),
+    ),
+  );
+  expect(service.saveItem).not.toHaveBeenCalled();
+});
+
+it('changes the content of one level of a combination', async () => {
+  const none = { countryId: null, originCountryId: null, stateId: null };
+  const kinds = ['heroes', 'prices', 'processing-times', 'documents', 'fields', 'sections', 'steps'];
+  const counts = Object.fromEntries([...kinds, 'faqs', 'reviews', 'seo'].map((kind) => [kind, []]));
+  service.getReferences.mockResolvedValue(PLACES);
+  service.getItem.mockResolvedValue(MAPPING);
+  service.listItems.mockResolvedValue(page());
+  service.getContentLevels.mockResolvedValue({
+    ...counts,
+    faqs: [
+      { ...none, count: 3 },
+      { ...none, countryId: 'uae', count: 2 },
+    ],
+  });
+  open('service-mapping/m1?tab=faqs');
+  expect(await screen.findByRole('heading', { level: 1, name: MAPPING_NAME })).toBeTruthy();
+  expect(await screen.findByText('Used in UAE', { selector: 'strong' })).toBeTruthy();
+  expect(service.listItems).toHaveBeenLastCalledWith(
+    'faqs',
+    expect.objectContaining({ parentId: 's1', countryId: 'uae', stateId: 'kl' }),
+    expect.anything(),
+  );
+
+  await click('Start from a copy of “Used in UAE”');
+  await waitFor(() =>
+    expect(service.copyContent).toHaveBeenCalledWith(
+      'faqs',
+      { serviceId: 's1', ...none, countryId: 'uae' },
+      { serviceId: 's1', countryId: 'uae', originCountryId: 'in', stateId: 'kl' },
+    ),
+  );
+
+  await click('Issued in Kerala (0)');
+  await waitFor(() =>
+    expect(service.listItems).toHaveBeenLastCalledWith(
+      'faqs',
+      expect.objectContaining({ countryId: 'none', originCountryId: 'in', stateId: 'kl' }),
+      expect.anything(),
+    ),
+  );
+  await click('Add question');
+  expect(screen.queryByLabelText('Issuing state')).toBeNull();
+  type('Question', 'Q');
+  type('Answer', 'A');
+  await click('Save');
+  await waitFor(() =>
+    expect(service.saveItem).toHaveBeenCalledWith(
+      'faqs',
+      null,
+      expect.objectContaining({ question: 'Q', serviceId: 's1', countryId: null, stateId: 'kl' }),
+    ),
+  );
 });

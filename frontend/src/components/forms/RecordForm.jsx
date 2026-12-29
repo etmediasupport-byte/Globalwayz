@@ -18,6 +18,35 @@ function startingValues(fields, values) {
   return result;
 }
 
+const offeredOptions = (field, options = [], values) =>
+  field.filterOption
+    ? options.filter((option) => field.filterOption(option, values, options))
+    : options;
+
+/** Choices that are hidden, or no longer offered after another choice changed, are not saved. */
+function withoutStaleChoices(fields, formValues, base, optionsFor) {
+  const result = structuredClone(formValues);
+  for (const field of fields) {
+    if (!['select', 'checklist'].includes(field.kind)) continue;
+    const values = { ...base, ...result };
+    const isShown = !field.showIf || field.showIf(values);
+    const ids = new Set(
+      isShown ? offeredOptions(field, optionsFor(field), values).map(({ id }) => String(id)) : [],
+    );
+    const value = get(result, field.name);
+    set(
+      result,
+      field.name,
+      field.kind === 'checklist'
+        ? value.filter((id) => ids.has(String(id)))
+        : ids.has(String(value))
+          ? value
+          : '',
+    );
+  }
+  return result;
+}
+
 function ErrorText({ id, error }) {
   if (!error?.message) return null;
   return (
@@ -92,7 +121,14 @@ function Control({ field, options, control, register, error }) {
   }
 
   if (kind === 'heading') return <h3 className="border-t border-line pt-5 text-lg font-bold">{label}</h3>;
-  if (kind === 'checklist') return <ChecklistPicker {...{ field, options, control }} />;
+  if (kind === 'checklist') {
+    return (
+      <div>
+        <ChecklistPicker {...{ field, options, control }} />
+        <ErrorText error={error} />
+      </div>
+    );
+  }
   if (kind === 'icon') return <IconPicker {...{ field, control }} />;
   if (kind === 'image') return <ImagePicker {...{ field, control, error }} />;
   if (kind === 'tree') {
@@ -149,7 +185,7 @@ function Control({ field, options, control, register, error }) {
  *          emptyLabel?, isDisabled?, showIf? }
  * kind:  text (default), textarea, select, checkbox, items, or one of pickers.jsx: checklist, tree,
  *        icon and image. "heading" is only a title between fields.
- * filterOption(option, values) narrows the options using the other values in the form.
+ * filterOption(option, values, options) narrows the options using the other values in the form.
  *
  * Without onSave the form is only a preview and has no buttons.
  */
@@ -176,7 +212,7 @@ export function RecordForm({
   const submit = async (formValues) => {
     if (!onSave) return;
     try {
-      await onSave(formValues);
+      await onSave(withoutStaleChoices(fields, formValues, values, optionsFor));
     } catch (error) {
       const isVisible = (name) =>
         visible.some((field) => name === field.name || name.startsWith(`${field.name}.`));
@@ -199,9 +235,7 @@ export function RecordForm({
         <Control
           key={field.name}
           field={field}
-          options={(optionsFor(field) ?? []).filter(
-            (option) => !field.filterOption || field.filterOption(option, current),
-          )}
+          options={offeredOptions(field, optionsFor(field), current)}
           control={control}
           register={register}
           error={get(errors, field.name)}

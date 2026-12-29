@@ -46,6 +46,24 @@ const DEGREE = {
   showInNav: true,
 };
 
+const SERVICE_PAGE = {
+  ...DEGREE,
+  hero: { title: DEGREE.name, summary: DEGREE.summary, description: null, image: null },
+  place: null,
+  combinations: [],
+  documents: [],
+  parent: null,
+  children: [],
+  countries: [],
+  originCountries: [],
+  states: [],
+  cities: [],
+  visaCategories: [],
+  translationOptions: [],
+  ...NO_CONTENT,
+  fields: [],
+};
+
 function renderAt(path, role, auth) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(
@@ -181,16 +199,9 @@ describe('routes', () => {
 
   it('shows the price for the chosen document', async () => {
     legalizationService.getLegalizationService.mockResolvedValue({
-      ...DEGREE,
-      description: null,
-      parent: null,
+      ...SERVICE_PAGE,
       children: [{ ...DEGREE, id: 's2', slug: 'transcript', name: 'Transcript' }],
-      countries: [],
       states: [{ id: 'k1', name: 'Kerala' }],
-      cities: [],
-      visaCategories: [],
-      translationOptions: [],
-      ...NO_CONTENT,
       reviews: [{ id: 'r', customerName: 'Asha', rating: 4, text: 'Helpful' }],
       fields: [{ id: 'f1', label: 'Passport copy', helpText: null, isRequired: true }],
     });
@@ -223,6 +234,70 @@ describe('routes', () => {
     expect(legalizationService.sendEnquiry).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Ravi', service: 'degree-certificate', website: '' }),
     );
+  });
+
+  it('opens the page of a combination with its places filled in', async () => {
+    const uae = { id: 'u', name: 'UAE', slug: 'uae', isoCode: 'AE', flag: null, image: null };
+    legalizationService.getLegalizationService.mockResolvedValue({
+      ...SERVICE_PAGE,
+      hero: { ...SERVICE_PAGE.hero, title: 'Degree for the UAE' },
+      place: {
+        destination: { ...uae, requirements: 'Embassy stamp', legalizationType: 'ATTESTATION' },
+        originName: 'Kerala, India',
+        originPath: 'kerala',
+        choices: { countryId: 'u', originCountryId: 'i', stateId: 'k', cityId: null },
+      },
+      combinations: [{ path: 'uae/india/kerala/kochi', name: 'Kochi, Kerala, India' }],
+      documents: [{ id: 'd', name: 'Original degree', description: null, isRequired: true }],
+      countries: [uae],
+      originCountries: [{ id: 'i', name: 'India' }],
+      states: [{ id: 'k', name: 'Kerala', countryId: 'i' }],
+    });
+    legalizationService.getLegalizationQuote.mockResolvedValue({
+      isOffered: true,
+      processingTimes: [],
+      total: null,
+    });
+    renderAt('/legalization/degree-certificate/uae/india/kerala');
+    expect(await heading('Degree for the UAE')).toBeTruthy();
+    expect(legalizationService.getLegalizationService).toHaveBeenLastCalledWith(
+      'degree-certificate',
+      expect.objectContaining({ destination: 'uae', originCountry: 'india', state: 'kerala' }),
+      expect.anything(),
+    );
+    expect(screen.getByText('Embassy stamp')).toBeTruthy();
+    expect(screen.getByText('Original degree')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Kerala, India' }).getAttribute('href')).toBe(
+      '/issued-in/kerala',
+    );
+    expect(screen.getByRole('link', { name: 'Kochi, Kerala, India' }).getAttribute('href')).toBe(
+      '/legalization/degree-certificate/uae/india/kerala/kochi',
+    );
+    expect(screen.getByLabelText('State that issued it').value).toBe('k');
+    expect(screen.getByLabelText('Country where you will use it').value).toBe('u');
+  });
+
+  it.each([
+    ['/destinations/uae', 'countries', 'uae'],
+    ['/issued-in/kerala', 'states', 'kerala'],
+    ['/issued-in/kerala/kochi', 'cities', 'kochi'],
+  ])('%s shows the services for that place', async (path, kind, slug) => {
+    legalizationService.getLegalizationPlace.mockResolvedValue({
+      name: 'The place',
+      slug,
+      isoCode: 'AE',
+      country: { name: 'India' },
+      services: [DEGREE],
+      meta: { title: 'T' },
+    });
+    renderAt(path);
+    expect(await heading('The place')).toBeTruthy();
+    expect(legalizationService.getLegalizationPlace).toHaveBeenLastCalledWith(
+      kind,
+      slug,
+      expect.anything(),
+    );
+    expect(screen.getByRole('link', { name: /Degree Certificate/ })).toBeTruthy();
   });
 
   it('opens Apostille Management from the menu', async () => {

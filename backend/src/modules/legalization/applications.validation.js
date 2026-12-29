@@ -41,6 +41,8 @@ export const newEnquirySchema = z.object({
   message: text(3000),
   service: optional(z.string().max(120)), // The service's web address.
   countryId: optionalId,
+  originCountryId: optionalId,
+  stateId: optionalId,
   // Hidden from people, so only automated spam fills it in.
   website: z.string().max(500).default(''),
 });
@@ -56,6 +58,9 @@ export const applicationSchema = z
     phone,
     serviceId: id,
     ...choices,
+    deliveryCountryId: optionalId,
+    deliveryStateId: optionalId,
+    deliveryAddress: optionalText(500),
     answers: z
       .record(z.guid(), z.union([z.string().max(5000), z.boolean(), z.null()]))
       .default({}),

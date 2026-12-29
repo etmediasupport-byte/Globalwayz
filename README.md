@@ -93,20 +93,42 @@ built from the same data. The header link appears once a service is published.
   `frontend/src/pages/admin/legalization/resources.js` the table and form of each entry.
 - To manage something new: add a Prisma model and migration, a Zod schema, and one entry in each file.
 - Archiving also switches an item off. Only archived items that nothing uses can be deleted.
-- Prices: an empty category, country or state means "any", and the most specific match is used.
 - Services: customers see a service when it, and its category, is active and it is published. The 31
   starting services are drafts. Tick several in All Services to publish them together.
 - Categories and services can be nested to any depth. A service opens in its own editor
   (`ServiceEditor.jsx`) with its prices, processing options, mapping, form, page content, FAQs and SEO.
 - Web addresses (slugs) are created from the name and kept unique. Changing one breaks old links.
-- Availability on a service limits its countries, states and cities; empty means everywhere. Service
-  mapping then limits states or visa categories within a country.
+- Availability on a service limits its destinations and issuing countries, states and cities; empty
+  means everywhere.
 - Service pictures are public. They are stored in `STORAGE_ROOT/public-images` and served from
   `/api/v1/media`. Never use this for customer documents.
 - `applications.*.js` handles enquiries and applications. An application keeps its agreed price until
   something that affects the price is changed. File fields are not collected yet.
 - `countries`, `states` and `cities` are shared tables, ready for the visa module.
 - Titles and descriptions from SEO Management are added to the HTML by the server.
+
+#### Places and combinations
+
+Three places are never mixed up:
+
+| Place       | Columns                                 | Meaning                                              |
+| ----------- | --------------------------------------- | ---------------------------------------------------- |
+| Destination | `countryId`                             | Where the document will be used                      |
+| Origin      | `originCountryId`, `stateId`, `cityId` | Where it was issued. A state always has its country  |
+| Delivery    | `deliveryCountryId`, `deliveryStateId` | Where it is sent. Recorded only, never affects price |
+
+- A **combination** (Service Mapping) is one service, one destination and optionally an origin and a
+  visa category. "Map in bulk" adds many at once; duplicating one also copies its own content.
+- A service without combinations is offered wherever its availability lists allow. As soon as it has
+  one, customers get it only for combinations that are published, active and valid. The list in the
+  dashboard says why a combination is hidden.
+- **Inheritance:** hero, prices, processing times, documents, form fields, sections, steps, FAQs,
+  reviews and SEO can each be set for the service, an origin, a destination, or both together. The
+  most specific level wins, and a destination beats an origin. The rules are in
+  `legalization.places.js`, with a small copy for forms in `frontend/src/utils/places.js`.
+- Heroes are merged part by part and processing times by name. Everything else is replaced as a whole.
+- Pages: `/legalization/<service>/<destination>/<country>/<state>/<city>` (the places after the
+  destination are optional), `/destinations/<country>` and `/issued-in/<state>/<city>`.
 
 Emails need `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM`.
 Without them nothing is sent. Each email is also off until it is activated in Notification Settings.

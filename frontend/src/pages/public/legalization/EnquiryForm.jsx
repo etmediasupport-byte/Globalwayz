@@ -10,7 +10,8 @@ const FIELDS = [
 ];
 const NO_OPTIONS = () => [];
 
-export function EnquiryForm({ slug }) {
+/** places: the destination and issuing place of the page, when it has them. */
+export function EnquiryForm({ slug, places }) {
   const trapId = useId();
   const trap = useRef(null);
   const [isSent, setIsSent] = useState(false);
@@ -34,7 +35,7 @@ export function EnquiryForm({ slug }) {
             optionsFor={NO_OPTIONS}
             saveLabel="Send question"
             onSave={async (values) => {
-              await sendEnquiry({ ...values, service: slug, website: trap.current.value });
+              await sendEnquiry({ ...values, ...places, service: slug, website: trap.current.value });
               setIsSent(true);
             }}
           />

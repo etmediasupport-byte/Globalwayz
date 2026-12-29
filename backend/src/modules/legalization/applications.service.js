@@ -2,6 +2,7 @@ import { AppError } from '../../utils/AppError.js';
 import * as repository from './applications.repository.js';
 import { checkAnswers } from './applications.validation.js';
 import { notify } from './legalization.notifications.js';
+import { checkDelivery, completeOrigin } from './legalization.places.js';
 import { calculateQuote } from './legalization.pricing.js';
 import {
   findPublicService,
@@ -22,6 +23,7 @@ const STATUS_NAMES = {
 const PRICE_INPUTS = [
   'serviceId',
   'countryId',
+  'originCountryId',
   'stateId',
   'cityId',
   'visaCategoryId',
@@ -61,9 +63,10 @@ export async function listEnquiries(query) {
   return toPage(await repository.listEnquiries({ where, ...window(page) }), page);
 }
 
-export async function submitEnquiry({ website, service: slug, ...data }) {
+export async function submitEnquiry({ website, service: slug, ...input }) {
   if (website) return; // Spam. The sender gets the normal answer and nothing is saved.
 
+  const data = await completeOrigin(input);
   const serviceId = slug ? (await findPublicService(slug)).id : null;
   const enquiry = await repository.createEnquiry({ ...data, serviceId });
   const values = { ...data, service: enquiry.service?.name ?? 'Not chosen' };
@@ -134,7 +137,7 @@ async function priceFor(input) {
 }
 
 async function validAnswers(input) {
-  const fields = await getFormFields(input.serviceId);
+  const fields = await getFormFields(input.serviceId, input);
   const { saved, problems } = checkAnswers(fields, input.answers);
   if (problems.length > 0) throw invalid(problems);
   return { fields, saved };
@@ -148,7 +151,13 @@ const emailValues = (application, note = '') => ({
   note,
 });
 
-export async function createApplication(input, userId) {
+async function withPlaces(input) {
+  await checkDelivery(input);
+  return completeOrigin(input);
+}
+
+export async function createApplication(values, userId) {
+  const input = await withPlaces(values);
   if (input.enquiryId) await findOpenEnquiry(input.enquiryId);
   const { saved } = await validAnswers(input);
   const application = await repository.createApplication(
@@ -167,8 +176,9 @@ async function findEditableApplication(id) {
   return application;
 }
 
-export async function updateApplication(id, input) {
+export async function updateApplication(id, values) {
   const current = await findEditableApplication(id);
+  const input = await withPlaces(values);
   const { fields, saved } = await validAnswers(input);
   // Keep answers to questions that have since been removed from the form.
   const asked = new Set(fields.map((field) => field.id));

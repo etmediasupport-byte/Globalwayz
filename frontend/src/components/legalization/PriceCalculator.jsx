@@ -5,6 +5,7 @@ import { formatMoney } from '../../utils/money.js';
 import { CONTROL } from '../forms/controlStyles.js';
 
 const NO_CHOICES = {
+  originCountryId: '',
   stateId: '',
   cityId: '',
   countryId: '',
@@ -62,11 +63,22 @@ export function PriceBreakdown({ quote }) {
   );
 }
 
-/** lists: states, cities, countries, visaCategories and translationOptions. */
-export function PriceCalculator({ queryKey, fetchQuote, lists }) {
+const withInitial = (initial = {}) => ({
+  ...NO_CHOICES,
+  ...Object.fromEntries(Object.entries(initial).filter(([, value]) => value)),
+});
+
+/**
+ * lists: originCountries, states, cities, countries, visaCategories and translationOptions.
+ * countries are the destinations. initial: the choices made before the customer changes them.
+ */
+export function PriceCalculator({ queryKey, fetchQuote, lists, initial }) {
   const pagesId = useId();
-  const [choices, setChoices] = useState(NO_CHOICES);
+  const [choices, setChoices] = useState(() => withInitial(initial));
   const set = (name) => (value) => setChoices((current) => ({ ...current, [name]: value }));
+  // With a single issuing country there is nothing to choose, so its states are shown at once.
+  const originCountries = lists.originCountries ?? lists.countries;
+  const hasOrigins = originCountries.length > 1;
   const {
     data: quote,
     error,
@@ -88,15 +100,25 @@ export function PriceCalculator({ queryKey, fetchQuote, lists }) {
     <>
       <div className="space-y-4">
         <Choice
+          label="Country that issued it"
+          options={hasOrigins ? originCountries : []}
+          value={choices.originCountryId}
+          onChange={(originCountryId) =>
+            setChoices((current) => ({ ...current, originCountryId, stateId: '', cityId: '' }))
+          }
+        />
+        <Choice
           label="State that issued it"
-          options={lists.states}
+          options={lists.states.filter(
+            ({ countryId }) => !hasOrigins || countryId === choices.originCountryId,
+          )}
           value={choices.stateId}
           onChange={(stateId) =>
             setChoices((current) => ({ ...current, stateId, cityId: '' }))
           }
         />
         <Choice
-          label="City"
+          label="City that issued it"
           options={lists.cities.filter(({ stateId }) => stateId === choices.stateId)}
           value={choices.cityId}
           onChange={set('cityId')}

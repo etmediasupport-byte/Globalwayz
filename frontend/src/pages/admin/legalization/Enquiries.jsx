@@ -11,6 +11,7 @@ import {
   setItemArchived,
 } from '../../../services/legalizationService.js';
 import { formatDateTime } from '../../../utils/dates.js';
+import { issuedIn } from '../../../utils/places.js';
 import { ApplicationForm } from './ApplicationForm.jsx';
 import { StatusBadge } from './StatusBadge.jsx';
 import { ARCHIVED, ENQUIRY_STATUSES } from './statuses.js';
@@ -99,7 +100,8 @@ export function Enquiries() {
               ['Email', open.row.email],
               ['Phone', open.row.phone],
               ['Service', open.row.service?.name],
-              ['Country', open.row.country?.name],
+              ['Used in', open.row.country?.name],
+              ['Issued in', issuedIn(open.row)],
               ['Message', open.row.message],
               ['Received', formatDateTime(open.row.createdAt)],
             ]}

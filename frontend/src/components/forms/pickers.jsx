@@ -18,10 +18,12 @@ export function ChecklistPicker({ field, options, control }) {
   const shown = options.filter((option) =>
     nameOf(option).toLowerCase().includes(search.trim().toLowerCase()),
   );
+  // Choices that another field ruled out are neither counted nor kept.
+  const chosen = input.value.filter((id) => options.some((option) => option.id === id));
   const toggle = (id) =>
-    input.onChange(
-      input.value.includes(id) ? input.value.filter((item) => item !== id) : [...input.value, id],
-    );
+    input.onChange(chosen.includes(id) ? chosen.filter((item) => item !== id) : [...chosen, id]);
+  const addShown = () => input.onChange([...new Set([...chosen, ...shown.map(({ id }) => id)])]);
+  const listName = field.label.toLowerCase();
 
   return (
     <fieldset>
@@ -29,14 +31,14 @@ export function ChecklistPicker({ field, options, control }) {
         {field.label}
         <span className="font-normal text-muted">
           {' '}
-          ({input.value.length === 0 ? field.noneLabel : `${input.value.length} chosen`})
+          ({chosen.length === 0 ? field.noneLabel : `${chosen.length} chosen`})
         </span>
       </legend>
       {field.hint && <p className="mb-2 text-sm text-muted">{field.hint}</p>}
       {options.length >= SEARCH_FROM && (
         <input
           type="search"
-          aria-label={`Search ${field.label.toLowerCase()}`}
+          aria-label={`Search ${listName}`}
           placeholder="Search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
@@ -49,7 +51,7 @@ export function ChecklistPicker({ field, options, control }) {
           <label key={option.id} className="flex min-h-9 items-center gap-3">
             <input
               type="checkbox"
-              checked={input.value.includes(option.id)}
+              checked={chosen.includes(option.id)}
               onChange={() => toggle(option.id)}
               className="size-5 accent-primary"
             />
@@ -57,6 +59,28 @@ export function ChecklistPicker({ field, options, control }) {
           </label>
         ))}
       </div>
+      {options.length > 1 && (
+        <div className="mt-1 flex gap-5 text-sm font-semibold">
+          <button
+            type="button"
+            aria-label={`Select all ${listName}${search ? ' that match' : ''}`}
+            onClick={addShown}
+            className="min-h-9 hover:underline"
+          >
+            {search ? 'Select all that match' : 'Select all'}
+          </button>
+          {chosen.length > 0 && (
+            <button
+              type="button"
+              aria-label={`Clear ${listName}`}
+              onClick={() => input.onChange([])}
+              className="min-h-9 hover:underline"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      )}
     </fieldset>
   );
 }

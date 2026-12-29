@@ -5,11 +5,16 @@ import { getReferences } from '../../../services/legalizationService.js';
 /** Every legalization query starts with this, including those of the public pages. */
 export const LEGALIZATION_KEY = ['legalization'];
 
-/** Cities in different states can share a name. */
+/** States of different countries, and cities of different states, can share a name. */
 function withFullNames(references) {
+  const countries = new Map(references.countries.map(({ id, name }) => [id, name]));
   const states = new Map(references.states.map(({ id, name }) => [id, name]));
   return {
     ...references,
+    states: references.states.map((state) => ({
+      ...state,
+      fullName: `${state.name}, ${countries.get(state.countryId)}`,
+    })),
     cities: references.cities.map((city) => ({
       ...city,
       fullName: `${city.name}, ${states.get(city.stateId)}`,

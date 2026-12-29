@@ -3,9 +3,11 @@ import {
   ArchiveRestore,
   CopyPlus,
   Eye,
+  FileText,
   Globe,
   GlobeLock,
   Pencil,
+  Layers,
   Plus,
   ToggleLeft,
   ToggleRight,
@@ -27,6 +29,7 @@ import { LoadError } from '../../../components/ui/LoadError.jsx';
 import * as legalizationService from '../../../services/legalizationService.js';
 import { imageUrl } from '../../../utils/images.js';
 import { formatDateTime } from '../../../utils/dates.js';
+import { BulkMapping } from './BulkMapping.jsx';
 import { copyOf } from './copyOf.js';
 import { LEGALIZATION_KEY, useChange, useReferences, useRefresh } from './useLegalization.js';
 
@@ -74,21 +77,36 @@ const bulkActions = ({ hasPublish, isContent }) => [
 
 /**
  * Manages the items of one entry of LEGALIZATION_RESOURCES.
- * Pass serviceId to manage only the items of that service.
+ * scope limits it to the items of one service, { serviceId }, or of one level of a service,
+ * { serviceId, countryId, originCountryId, stateId } where null means "any".
  */
-export function ResourceManager({ name, resource, serviceId }) {
-  const { label, singular, intro, hasSearch, extraFilters = [], hasPublish, hasEditor } = resource;
+export function ResourceManager({ name, resource, scope = {} }) {
+  const { label, singular, intro, hasSearch, hasPublish, hasEditor, copyNote } = resource;
+  const { hasContentPage, hasBulkAdd } = resource;
+  const { serviceId } = scope;
+  const isOneLevel = 'countryId' in scope;
   const filter = serviceId ? null : resource.filter;
-  const columns = resource.columns.filter(({ isParent }) => !serviceId || !isParent);
-  const fields = resource.fields.filter((field) => !serviceId || field.name !== 'serviceId');
+  const extraFilters = isOneLevel ? [] : (resource.extraFilters ?? []);
+  const columns = resource.columns.filter(
+    ({ isParent, isPlace }) => !(isParent && serviceId) && !(isPlace && isOneLevel),
+  );
+  const fields = resource.fields.filter((field) => !(field.name in scope));
+  const scopeParams = {
+    ...(serviceId && { parentId: serviceId }),
+    ...(isOneLevel &&
+      Object.fromEntries(
+        ['countryId', 'originCountryId', 'stateId'].map((key) => [key, scope[key] ?? 'none']),
+      )),
+  };
   const { isContent, isFixed, nameOf = (row) => row.name, toValues = (row) => row } = resource;
   const words = isContent ? CONTENT_WORDS : RECORD_WORDS;
 
   const navigate = useNavigate();
   const openEditor = (path) => navigate(`${PATHS.ADMIN}/legalization/${name}/${path}`);
+  const openContent = ({ id }) => navigate(`${PATHS.ADMIN}/legalization/service-mapping/${id}`);
   const references = useReferences();
   const refresh = useRefresh();
-  const [open, setOpen] = useState(null); // { mode: add | copy | edit | view | delete, row }
+  const [open, setOpen] = useState(null); // { mode: add | bulk | copy | edit | view | delete, row }
   const close = () => setOpen(null);
 
   const status = useChange(({ row }) =>
@@ -119,11 +137,13 @@ export function ResourceManager({ name, resource, serviceId }) {
   const optionsFor = ({ options = [] }) =>
     typeof options === 'string' ? (references.data?.[options] ?? []) : options;
 
-  const save = async (values) => {
-    await legalizationService.saveItem(name, open.mode === 'edit' ? open.row.id : null, {
-      ...values,
-      ...(serviceId && { serviceId }),
-    });
+  const save = async (formValues) => {
+    const values = { ...formValues, ...scope };
+    if (open.mode === 'copy' && hasContentPage) {
+      await legalizationService.duplicateMapping(open.row.id, values);
+    } else {
+      await legalizationService.saveItem(name, open.mode === 'edit' ? open.row.id : null, values);
+    }
     toast.success('Saved');
     close();
     await refresh();
@@ -148,7 +168,13 @@ export function ResourceManager({ name, resource, serviceId }) {
 
   const filters = [
     ...(filter ? [{ name: 'parentId', label: filter.label, options: optionsFor(filter) }] : []),
-    ...extraFilters,
+    ...extraFilters.map(({ noneLabel, ...extra }) => ({
+      ...extra,
+      options: [
+        ...(noneLabel ? [{ id: 'none', name: noneLabel }] : []),
+        ...optionsFor(extra).map((option) => ({ ...option, name: option.fullName ?? option.name })),
+      ],
+    })),
     {
       name: 'status',
       label: 'Status',
@@ -200,7 +226,8 @@ export function ResourceManager({ name, resource, serviceId }) {
           row.isActive ? ToggleRight : ToggleLeft,
           () => status.mutate({ row, message: row.isActive ? words.off : words.on }),
         )}
-        {button('View', Eye, show('view'))}
+        {hasContentPage && button('Content of', FileText, () => openContent(row))}
+        {!hasContentPage && button('View', Eye, show('view'))}
         {button('Edit', Pencil, hasEditor ? () => openEditor(row.id) : show('edit'))}
         {!isFixed && button(
             'Duplicate',
@@ -213,7 +240,8 @@ export function ResourceManager({ name, resource, serviceId }) {
     );
   };
 
-  const values = open?.row && toValues(open.row);
+  // The form also needs the service and place that are fixed here.
+  const values = { ...scope, ...(open?.row && toValues(open.row)) };
   return (
     <>
       <ListPanel
@@ -222,19 +250,30 @@ export function ResourceManager({ name, resource, serviceId }) {
         hasSearch={hasSearch}
         action={
           !isFixed && (
-            <Button onClick={() => (hasEditor ? openEditor('new') : setOpen({ mode: 'add' }))} disabled={!isReady}>
-              <Plus aria-hidden="true" className="size-5" />
-              Add {singular}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {hasBulkAdd && (
+                <Button
+                  variant="outline"
+                  onClick={() => setOpen({ mode: 'bulk' })}
+                  disabled={!isReady}
+                >
+                  <Layers aria-hidden="true" className="size-5" />
+                  Map in bulk
+                </Button>
+              )}
+              <Button
+                onClick={() => (hasEditor ? openEditor('new') : setOpen({ mode: 'add' }))}
+                disabled={!isReady}
+              >
+                <Plus aria-hidden="true" className="size-5" />
+                Add {singular}
+              </Button>
+            </div>
           )
         }
-        queryKey={[...LEGALIZATION_KEY, name, serviceId ?? 'all']}
-        fetchPage={(params, options) => 
-          legalizationService.listItems(
-            name,
-            serviceId ? { ...params, parentId: serviceId } : params,
-            options,
-          )
+        queryKey={[...LEGALIZATION_KEY, name, scopeParams]}
+        fetchPage={(params, options) =>
+          legalizationService.listItems(name, { ...params, ...scopeParams }, options)
         }
         filters={filters}
         columns={[...columns, statusColumn]}
@@ -253,6 +292,9 @@ export function ResourceManager({ name, resource, serviceId }) {
         emptyText={`Add the first ${singular} to begin.`}
       />
 
+      {open?.mode === 'bulk' && (
+        <BulkMapping serviceId={serviceId} references={references.data} onClose={close} />
+      )}
       {open?.mode === 'delete' && (
         <ConfirmModal
           title={`Delete ${nameOf(open.row)}?`}
@@ -264,8 +306,9 @@ export function ResourceManager({ name, resource, serviceId }) {
           This is permanent and cannot be undone.
         </ConfirmModal>
       )}
-      {open && open.mode !== 'delete' && (
+      {open && !['delete', 'bulk'].includes(open.mode) && (
         <Modal title={`${TITLES[open.mode]} ${singular}`} onClose={close}>
+          {open.mode === 'copy' && copyNote && <p className="mb-5 text-muted">{copyNote}</p>}
           {open.mode === 'view' ? (
             <DetailList
               rows={[

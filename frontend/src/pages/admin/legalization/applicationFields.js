@@ -1,3 +1,5 @@
+import { isClosest } from '../../../utils/places.js';
+
 const INPUTS = {
   TEXT: {},
   TEXTAREA: { kind: 'textarea' },
@@ -11,7 +13,12 @@ const INPUTS = {
 
 /** Turns fields made in the form builder into RecordForm fields. */
 export const toAnswerFields = (fields) =>
-  fields.map(({ id, serviceId, type, label, helpText, isRequired, options }) => ({
+  fields.map((field) => toAnswerField(field, fields));
+
+function toAnswerField(field, fields) {
+  const { id, serviceId, type, label, helpText, isRequired, options } = field;
+  const sameService = fields.filter((other) => other.serviceId === serviceId);
+  return {
     ...(type === 'FILE'
       ? // Shown so the form is complete, but files cannot be sent until uploads are built.
         { hint: 'File uploads are not available yet.', isDisabled: true }
@@ -23,8 +30,11 @@ export const toAnswerFields = (fields) =>
     ...(type === 'SELECT' && {
       options: options.map((option) => ({ id: option.id, name: option.label })),
     }),
-    showIf: (values) => !serviceId || serviceId === values.serviceId,
-  }));
+    // A service's own fields can be replaced by those of a destination or issuing place.
+    showIf: (values) =>
+      !serviceId || (serviceId === values.serviceId && isClosest(field, sameService, values)),
+  };
+}
 
 const select = (name, label, options, emptyLabel, extra) => ({
   name,
@@ -40,16 +50,42 @@ export const APPLICATION_FIELDS = [
   { name: 'email', label: 'Email', inputType: 'email' },
   { name: 'phone', label: 'Phone', inputType: 'tel', optional: true },
   select('serviceId', 'Service', 'services'),
+  { name: 'destinationHeading', label: 'Destination', kind: 'heading' },
   select('countryId', 'Country where the document will be used', 'countries', 'Not chosen'),
   select('visaCategoryId', 'Visa category', 'visaCategories', 'Not chosen'),
-  select('stateId', 'State that issued the document', 'states', 'Not chosen'),
-  select('cityId', 'City', 'cities', 'Not chosen', {
-    filterOption: (city, { stateId }) => city.stateId === stateId,
-    showIf: ({ stateId }) => Boolean(stateId),
+  { name: 'originHeading', label: 'Where the document was issued', kind: 'heading' },
+  select('originCountryId', 'Country that issued the document', 'countries', 'Not chosen'),
+  select('stateId', 'State that issued the document', 'states', 'Not chosen', {
+    filterOption: (state, { originCountryId }) => state.countryId === originCountryId,
+    showIf: ({ originCountryId }) => Boolean(originCountryId),
   }),
+  select('cityId', 'City that issued the document', 'cities', 'Not chosen', {
+    filterOption: (city, { stateId }) => city.stateId === stateId,
+    showIf: ({ originCountryId, stateId }) => Boolean(originCountryId && stateId),
+  }),
+  { name: 'deliveryHeading', label: 'Delivery address', kind: 'heading' },
+  select('deliveryCountryId', 'Delivery country', 'countries', 'Not chosen', {
+    hint: 'Where the finished document is sent. This does not change the price.',
+  }),
+  select('deliveryStateId', 'Delivery state', 'states', 'Not chosen', {
+    filterOption: (state, { deliveryCountryId }) => state.countryId === deliveryCountryId,
+    showIf: ({ deliveryCountryId }) => Boolean(deliveryCountryId),
+  }),
+  { name: 'deliveryAddress', label: 'Address', kind: 'textarea', optional: true },
+  { name: 'optionsHeading', label: 'Options', kind: 'heading' },
   select('processingTimeId', 'Speed', 'processingTimes', 'Lowest price', {
-    filterOption: (time, { serviceId, countryId }) =>
-      time.serviceId === serviceId && (!time.countryId || time.countryId === countryId),
+    // For each name, only the time of the most specific place can be chosen.
+    filterOption: (time, values, times) =>
+      time.serviceId === values.serviceId &&
+      (time.isActive || time.id === values.processingTimeId) &&
+      isClosest(
+        time,
+        times.filter(
+          (other) =>
+            other.isActive && other.serviceId === time.serviceId && other.name === time.name,
+        ),
+        values,
+      ),
     showIf: ({ serviceId }) => Boolean(serviceId),
   }),
   select('translationOptionId', 'Translation', 'translationOptions', 'No translation'),

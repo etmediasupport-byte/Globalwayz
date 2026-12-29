@@ -1,13 +1,15 @@
+import { createElement } from 'react';
+import { CountryFlag } from '../../../components/legalization/CountryFlag.jsx';
 import { SERVICE_TYPES, serviceTypeName } from '../../../constants/serviceTypes.js';
 import { formatDays } from '../../../utils/dates.js';
 import { formatMoney } from '../../../utils/money.js';
+import { combinationPath, issuedIn } from '../../../utils/places.js';
 
 // Values match the enums in backend/prisma/schema.prisma.
 const SECTION_TYPES = [
   { id: 'INTRO', name: 'Page title and introduction' },
   { id: 'TEXT', name: 'Text' },
   { id: 'LIST', name: 'List' },
-  { id: 'STEPS', name: 'Numbered steps' },
 ];
 const FIELD_TYPES = [
   { id: 'TEXT', name: 'Short text' },
@@ -48,6 +50,7 @@ const PUBLISHED = {
 };
 const MAIN_PAGE = 'Main page';
 const ALL_SERVICES = 'All services';
+const IMAGE_HINT = 'JPEG, PNG or WebP, up to 5 MB.';
 const service = (emptyLabel, hint) => ({
   name: 'serviceId',
   label: 'Service',
@@ -57,12 +60,91 @@ const service = (emptyLabel, hint) => ({
   hint,
 });
 
+/** Inactive places are offered only where they were chosen before. */
+const isUsable = ({ id, isActive }, chosen) => isActive || id === chosen;
+
+const DESTINATION = {
+  name: 'countryId',
+  label: 'Destination country',
+  kind: 'select',
+  options: 'countries',
+  filterOption: (country, { countryId }) => isUsable(country, countryId),
+  hint: 'Where the document will be used.',
+};
+const ORIGIN = [
+  {
+    name: 'originCountryId',
+    label: 'Issuing country',
+    kind: 'select',
+    options: 'countries',
+    emptyLabel: 'Any country',
+    filterOption: (country, { originCountryId }) => isUsable(country, originCountryId),
+    hint: 'Where the document was issued.',
+  },
+  {
+    name: 'stateId',
+    label: 'Issuing state',
+    kind: 'select',
+    options: 'states',
+    emptyLabel: 'Any state',
+    filterOption: (state, { originCountryId, stateId }) =>
+      state.countryId === originCountryId && isUsable(state, stateId),
+    showIf: ({ originCountryId }) => Boolean(originCountryId),
+  },
+];
+/** For everything that can be limited to a place. Only the main page has no service. */
+const PLACE_FIELDS = [{ ...DESTINATION, emptyLabel: 'Any destination' }, ...ORIGIN].map((field) => ({
+  ...field,
+  showIf: (values) => Boolean(values.serviceId) && (!field.showIf || field.showIf(values)),
+}));
+const PLACE_COLUMNS = [
+  { label: 'Used in', render: (row) => row.country?.name ?? 'Any', isPlace: true },
+  { label: 'Issued in', render: (row) => issuedIn(row) || 'Any', isPlace: true },
+];
+const PLACE_FILTERS = [
+  { name: 'countryId', label: 'Used in', options: 'countries', noneLabel: 'Any destination' },
+  { name: 'stateId', label: 'Issued in', options: 'states', noneLabel: 'Any state' },
+];
+const SLUG = {
+  name: 'slug',
+  label: 'Web address',
+  optional: true,
+  onCopy: 'clear',
+  hint: 'The last part of the page link. Leave empty to create it from the name. Changing it breaks old links.',
+};
+const placeDetails = (kind) => [
+  { name: 'contentHeading', label: 'Page content', kind: 'heading' },
+  { name: 'description', label: 'Description', kind: 'textarea', optional: true },
+  { name: 'image', label: `${kind} image`, kind: 'image', hint: IMAGE_HINT },
+  { name: 'seoHeading', label: 'Search engines', kind: 'heading' },
+  { name: 'seoTitle', label: 'SEO title', optional: true, hint: 'Best under 60 characters.' },
+  {
+    name: 'seoDescription',
+    label: 'SEO description',
+    kind: 'textarea',
+    optional: true,
+    hint: 'Best under 160 characters.',
+  },
+  { name: 'displayHeading', label: 'Display', kind: 'heading' },
+  ORDER,
+  ACTIVE,
+];
+const sectionFields = (types) => [
+  { ...service(MAIN_PAGE), label: 'Page' },
+  ...PLACE_FIELDS,
+  ...types,
+  { name: 'heading', label: 'Heading' },
+  { name: 'body', label: 'Text', kind: 'textarea', optional: true },
+];
+
 /**
  * What the admin can manage. Keys match RESOURCES in the backend's legalization module.
  * A field's options are either a list or the name of a list from the references endpoint.
  * hasEditor: items open on their own page, ServiceEditor.jsx.
  * hasPublish: items are published or drafts, and also active or inactive.
  * isParent:  a column left out when only one service is shown.
+ * isPlace:   a column left out when only one place is shown.
+ * hasContentPage: items open the content of their combination, CombinationEditor.jsx.
  * isContent: the item is published or a draft, instead of active or inactive.
  * isFixed:   items can be edited but not added, duplicated or archived.
  */
@@ -102,13 +184,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
         hint: 'Choose one to nest this service under it.',
       },
       { name: 'type', label: 'Service type', kind: 'select', options: SERVICE_TYPES },
-      {
-        name: 'slug',
-        label: 'Web address',
-        optional: true,
-        onCopy: 'clear',
-        hint: 'The last part of the page link. Leave empty to create it from the name. Changing it breaks old links.',
-      },
+      SLUG,
       { name: 'summary', label: 'Short description', kind: 'textarea' },
       { name: 'description', label: 'Full description', kind: 'textarea', optional: true },
 
@@ -130,7 +206,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
       { name: 'availabilityHeading', label: 'Availability', kind: 'heading' },
       {
         name: 'countryIds',
-        label: 'Countries',
+        label: 'Destination countries',
         kind: 'checklist',
         options: 'countries',
         noneLabel: 'all active countries',
@@ -138,8 +214,18 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
         hint: 'Where the document will be used. Activate more under Countries.',
       },
       {
+        name: 'originCountryIds',
+        label: 'Issuing countries',
+        kind: 'checklist',
+        options: 'countries',
+        noneLabel: 'all active countries',
+        filterOption: (option, { originCountryIds }) =>
+          option.isActive || originCountryIds.includes(option.id),
+        hint: 'Where the document was issued.',
+      },
+      {
         name: 'stateIds',
-        label: 'States',
+        label: 'Issuing states',
         kind: 'checklist',
         options: 'states',
         noneLabel: 'all active states',
@@ -148,7 +234,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
       },
       {
         name: 'cityIds',
-        label: 'Cities',
+        label: 'Issuing cities',
         kind: 'checklist',
         options: 'cities',
         noneLabel: 'all active cities',
@@ -176,6 +262,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     toValues: (row) => ({
       ...row,
       countryIds: row.countries.map(({ id }) => id),
+      originCountryIds: row.originCountries.map(({ id }) => id),
       stateIds: row.states.map(({ id }) => id),
       cityIds: row.cities.map(({ id }) => id),
     }),
@@ -210,33 +297,20 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
   prices: {
     label: 'Prices',
     singular: 'price',
+    extraFilters: PLACE_FILTERS,
     hasSearch: false,
     intro:
-      'When several prices match a customer’s choices, the most specific one is used. A price for any country and any state is the general price.',
+      'When several prices match a customer’s choices, the most specific one is used. A price for any destination and any issuing place is the general price.',
     filter: { label: 'Service', options: 'services' },
     columns: [
       { label: 'Service', render: (row) => row.service.name, isParent: true },
-      { label: 'Used in', render: (row) => row.country?.name ?? 'Any' },
-      { label: 'Issued in', render: (row) => row.state?.name ?? 'Any' },
+      ...PLACE_COLUMNS,
       { label: 'Service fee', render: (row) => formatMoney(row.serviceFee) },
       { label: 'Government fee', render: (row) => formatMoney(row.governmentFee) },
     ],
     fields: [
       service(),
-      {
-        name: 'countryId',
-        label: 'Country where the document will be used',
-        kind: 'select',
-        options: 'countries',
-        emptyLabel: 'Any country',
-      },
-      {
-        name: 'stateId',
-        label: 'State that issued the document',
-        kind: 'select',
-        options: 'states',
-        emptyLabel: 'Any state',
-      },
+      ...PLACE_FIELDS,
       { name: 'serviceFee', label: 'Service fee (₹)', inputMode: 'decimal' },
       { name: 'governmentFee', label: 'Government fee (₹)', inputMode: 'decimal', initial: '0' },
       ACTIVE,
@@ -244,39 +318,101 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     nameOf: (row) => `the ${row.service.name} price`,
   },
   sections: {
-    label: 'Page sections',
+    label: 'Detailed content',
     singular: 'section',
     isContent: true,
     filter: { label: 'Page', options: 'services' },
+    extraFilters: PLACE_FILTERS,
     columns: [
       { label: 'Heading', render: (row) => row.heading },
       { label: 'Page', render: (row) => row.service?.name ?? MAIN_PAGE, isParent: true },
+      ...PLACE_COLUMNS,
       { label: 'Type', render: (row) => nameIn(SECTION_TYPES, row.type) },
       { label: 'Position', render: (row) => row.sortOrder },
     ],
     fields: [
-      { ...service(MAIN_PAGE), label: 'Page' },
-      { name: 'type', label: 'Type', kind: 'select', options: SECTION_TYPES },
-      { name: 'heading', label: 'Heading' },
-      { name: 'body', label: 'Text', kind: 'textarea', optional: true },
-      {
-        name: 'items',
-        label: 'Items',
-        kind: 'items',
-        showIf: ({ type }) => ['LIST', 'STEPS'].includes(type),
-      },
+      ...sectionFields([{ name: 'type', label: 'Type', kind: 'select', options: SECTION_TYPES }]),
+      { name: 'items', label: 'Items', kind: 'items', showIf: ({ type }) => type === 'LIST' },
       ORDER,
       PUBLISHED,
     ],
     nameOf: (row) => row.heading,
   },
+  steps: {
+    label: 'Process steps',
+    singular: 'group of steps',
+    isContent: true,
+    filter: { label: 'Page', options: 'services' },
+    extraFilters: PLACE_FILTERS,
+    columns: [
+      { label: 'Heading', render: (row) => row.heading },
+      { label: 'Page', render: (row) => row.service?.name ?? MAIN_PAGE, isParent: true },
+      ...PLACE_COLUMNS,
+      { label: 'Steps', render: (row) => row.items.length },
+    ],
+    fields: [
+      ...sectionFields([]),
+      { name: 'items', label: 'Steps', kind: 'items' },
+      ORDER,
+      PUBLISHED,
+    ],
+    nameOf: (row) => row.heading,
+  },
+  heroes: {
+    label: 'Hero content',
+    singular: 'hero',
+    isContent: true,
+    intro:
+      'The top of a service page comes from the service itself. Add a hero to change it for a destination or an issuing place. Parts you leave empty keep the wider text.',
+    filter: { label: 'Service', options: 'services' },
+    extraFilters: PLACE_FILTERS,
+    columns: [
+      { label: 'Title', render: (row) => row.title ?? 'Not changed' },
+      { label: 'Service', render: (row) => row.service.name, isParent: true },
+      ...PLACE_COLUMNS,
+    ],
+    fields: [
+      service(),
+      ...PLACE_FIELDS,
+      { name: 'title', label: 'Title', optional: true },
+      { name: 'summary', label: 'Short description', kind: 'textarea', optional: true },
+      { name: 'description', label: 'Full description', kind: 'textarea', optional: true },
+      { name: 'image', label: 'Hero image', kind: 'image', hint: IMAGE_HINT },
+      PUBLISHED,
+    ],
+    nameOf: (row) => `the hero of ${row.service.name}`,
+  },
+  documents: {
+    label: 'Required documents',
+    singular: 'document',
+    intro: 'What the customer must send. Shown on the service page.',
+    filter: { label: 'Service', options: 'services' },
+    extraFilters: PLACE_FILTERS,
+    columns: [
+      { label: 'Name', render: (row) => row.name },
+      { label: 'Service', render: (row) => row.service.name, isParent: true },
+      ...PLACE_COLUMNS,
+      { label: 'Required', render: (row) => (row.isRequired ? 'Yes' : 'No') },
+    ],
+    fields: [
+      service(),
+      ...PLACE_FIELDS,
+      { ...NAME, onCopy: undefined },
+      { name: 'description', label: 'Description', kind: 'textarea', optional: true },
+      { name: 'isRequired', label: 'Always required', kind: 'checkbox', initial: true },
+      ORDER,
+      ACTIVE,
+    ],
+  },
   fields: {
     label: 'Application fields',
     singular: 'field',
     filter: { label: 'Service', options: 'services' },
+    extraFilters: PLACE_FILTERS,
     columns: [
       { label: 'Label', render: (row) => row.label },
       { label: 'Service', render: (row) => row.service?.name ?? ALL_SERVICES, isParent: true },
+      ...PLACE_COLUMNS,
       {
         label: 'Type',
         render: (row) =>
@@ -286,6 +422,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     ],
     fields: [
       service(ALL_SERVICES),
+      ...PLACE_FIELDS,
       { name: 'label', label: 'Label' },
       { name: 'type', label: 'Type', kind: 'select', options: FIELD_TYPES },
       {
@@ -332,10 +469,14 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
   countries: {
     label: 'Countries',
     singular: 'country',
-    intro: 'Customers can choose only active countries.',
+    intro:
+      'Customers can choose only active countries, both as the destination and as the issuing country. The page content describes the country as a destination.',
     columns: [
       { label: 'Name', render: (row) => row.name },
       { label: 'Code', render: (row) => row.isoCode },
+      { label: 'Flag', render: (row) => createElement(CountryFlag, { country: row }) },
+      { label: 'Accepts', render: (row) => serviceTypeName(row.legalizationType) ?? 'Not set' },
+      { label: 'Position', render: (row) => row.sortOrder },
     ],
     fields: [
       NAME,
@@ -345,8 +486,29 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
         hint: 'For example IN for India.',
         onCopy: 'clear',
       },
-      ORDER,
-      ACTIVE,
+      SLUG,
+      {
+        name: 'flag',
+        label: 'Flag',
+        kind: 'image',
+        hint: 'Without a picture, the flag character of the country code is shown.',
+      },
+      { name: 'destinationHeading', label: 'As a destination', kind: 'heading' },
+      {
+        name: 'legalizationType',
+        label: 'Applicable legalization type',
+        kind: 'select',
+        options: SERVICE_TYPES,
+        emptyLabel: 'Not set',
+      },
+      {
+        name: 'requirements',
+        label: 'Destination requirements',
+        kind: 'textarea',
+        optional: true,
+        hint: 'What this country asks for. Shown on its page and on every service page for it.',
+      },
+      ...placeDetails('Country'),
     ],
   },
   states: {
@@ -360,8 +522,8 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     fields: [
       { name: 'countryId', label: 'Country', kind: 'select', options: 'countries' },
       NAME,
-      ORDER,
-      ACTIVE,
+      SLUG,
+      ...placeDetails('State'),
     ],
   },
   cities: {
@@ -375,30 +537,51 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     fields: [
       { name: 'stateId', label: 'State', kind: 'select', options: 'states' },
       NAME,
-      ORDER,
-      ACTIVE,
+      SLUG,
+      ...placeDetails('City'),
     ],
   },
   mappings: {
     label: 'Service mapping',
-    singular: 'mapping',
-    hasSearch: false,
+    singular: 'combination',
+    hasPublish: true,
+    hasContentPage: true,
+    hasBulkAdd: true,
     intro:
-      'Set finer rules for one country. For example, map a service to the United Arab Emirates and “Work”, and it is offered there only for that visa category. Choose the countries themselves in the service.',
+      'A combination is a service, the destination where the document will be used, and the place that issued it. As soon as a service has combinations, customers get it only for those that are published and active. A service without any is offered wherever its own lists allow.',
     filter: { label: 'Service', options: 'services' },
+    extraFilters: [
+      { name: 'countryId', label: 'Used in', options: 'countries' },
+      { name: 'stateId', label: 'Issued in', options: 'states', noneLabel: 'Any state' },
+    ],
     columns: [
       { label: 'Service', render: (row) => row.service.name, isParent: true },
-      { label: 'Used in', render: (row) => row.country.name },
-      { label: 'Visa category', render: (row) => row.visaCategory?.name ?? 'Any' },
-      { label: 'Issued in', render: (row) => row.state?.name ?? 'Any' },
+      {
+        label: 'Used in',
+        render: ({ country, visaCategory }) =>
+          visaCategory ? `${country.name}, ${visaCategory.name} only` : country.name,
+      },
+      { label: 'Issued in', render: (row) => issuedIn(row) || 'Any' },
+      {
+        label: 'On the website',
+        // The status beside it already shows a draft or an inactive combination.
+        render: ({ isPublished, isActive, hiddenBecause }) =>
+          isPublished && isActive ? (hiddenBecause ?? 'Yes') : 'No',
+      },
     ],
     fields: [
       service(),
+      DESTINATION,
+      ...ORIGIN,
       {
-        name: 'countryId',
-        label: 'Country where the document will be used',
+        name: 'cityId',
+        label: 'Issuing city',
         kind: 'select',
-        options: 'countries',
+        options: 'cities',
+        emptyLabel: 'Any city',
+        filterOption: (city, { stateId, cityId }) =>
+          city.stateId === stateId && isUsable(city, cityId),
+        showIf: ({ stateId }) => Boolean(stateId),
       },
       {
         name: 'visaCategoryId',
@@ -407,40 +590,35 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
         options: 'visaCategories',
         emptyLabel: 'Any visa category',
       },
-      {
-        name: 'stateId',
-        label: 'State that issued the document',
-        kind: 'select',
-        options: 'states',
-        emptyLabel: 'Any state',
-      },
+      { name: 'isPublished', label: 'Published', kind: 'checkbox' },
       ACTIVE,
     ],
-    nameOf: (row) => `${row.service.name} for ${row.country.name}`,
+    copyNote:
+      'Change the service or a place. Prices, texts and other content made for exactly this combination are copied too.',
+    nameOf: (row) =>
+      [`${row.service.name} for ${row.country.name}`, issuedIn(row) && `issued in ${issuedIn(row)}`]
+        .filter(Boolean)
+        .join(', '),
+    pathOf: (row) => `${row.service.slug}/${combinationPath(row)}`,
   },
   'processing-times': {
     label: 'Processing times',
     singular: 'processing time',
+    extraFilters: PLACE_FILTERS,
     intro:
-      'Customers choose a speed when they check the price. A time set for one country replaces the general time with the same name.',
+      'Customers choose a speed when they check the price. A time set for a more specific place replaces the wider time with the same name.',
     filter: { label: 'Service', options: 'services' },
     columns: [
       { label: 'Name', render: (row) => row.name },
       { label: 'Service', render: (row) => row.service.name, isParent: true },
-      { label: 'Country', render: (row) => row.country?.name ?? 'Any' },
+      ...PLACE_COLUMNS,
       { label: 'Time', render: (row) => formatDays(row.daysMin, row.daysMax) },
       { label: 'Extra fee', render: (row) => formatMoney(row.extraFee) },
     ],
     fields: [
       { ...NAME, hint: 'For example Standard or Express.' },
       service(),
-      {
-        name: 'countryId',
-        label: 'Country',
-        kind: 'select',
-        options: 'countries',
-        emptyLabel: 'Any country',
-      },
+      ...PLACE_FIELDS,
       { name: 'daysMin', label: 'Fastest, in days', inputMode: 'numeric' },
       { name: 'daysMax', label: 'Slowest, in days', inputMode: 'numeric' },
       { name: 'extraFee', label: 'Extra fee (₹)', inputMode: 'decimal', initial: '0' },
@@ -485,13 +663,16 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     singular: 'question',
     isContent: true,
     filter: { label: 'Page', options: 'services' },
+    extraFilters: PLACE_FILTERS,
     columns: [
       { label: 'Question', render: (row) => row.question },
       { label: 'Page', render: (row) => row.service?.name ?? MAIN_PAGE, isParent: true },
+      ...PLACE_COLUMNS,
       { label: 'Position', render: (row) => row.sortOrder },
     ],
     fields: [
       { ...service(MAIN_PAGE), label: 'Page' },
+      ...PLACE_FIELDS,
       { name: 'question', label: 'Question' },
       { name: 'answer', label: 'Answer', kind: 'textarea' },
       ORDER,
@@ -505,13 +686,16 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     isContent: true,
     intro: 'Publish only real reviews from your customers, with their permission.',
     filter: { label: 'Page', options: 'services' },
+    extraFilters: PLACE_FILTERS,
     columns: [
       { label: 'Customer', render: (row) => row.customerName },
       { label: 'Rating', render: (row) => `${row.rating} out of 5` },
       { label: 'Page', render: (row) => row.service?.name ?? MAIN_PAGE, isParent: true },
+      ...PLACE_COLUMNS,
     ],
     fields: [
       { ...service(MAIN_PAGE), label: 'Page' },
+      ...PLACE_FIELDS,
       { name: 'customerName', label: 'Customer name' },
       { name: 'rating', label: 'Rating', kind: 'select', options: RATINGS },
       { name: 'text', label: 'Review', kind: 'textarea' },
@@ -553,13 +737,16 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     intro:
       'The title and description that search engines show. Without an entry, a service page uses the service’s name and short description.',
     filter: { label: 'Page', options: 'services' },
+    extraFilters: PLACE_FILTERS,
     columns: [
       { label: 'Page', render: (row) => row.service?.name ?? MAIN_PAGE, isParent: true },
+      ...PLACE_COLUMNS,
       { label: 'Title', render: (row) => row.title },
       { label: 'In search results', render: (row) => (row.isIndexed ? 'Allowed' : 'Blocked') },
     ],
     fields: [
       { ...service(MAIN_PAGE), label: 'Page' },
+      ...PLACE_FIELDS,
       { name: 'title', label: 'Title', hint: 'Best under 60 characters.' },
       {
         name: 'description',

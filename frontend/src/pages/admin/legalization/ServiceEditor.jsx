@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { RecordForm } from '../../../components/forms/RecordForm.jsx';
 import { LoadError } from '../../../components/ui/LoadError.jsx';
+import { ToggleButton } from '../../../components/ui/ToggleButton.jsx';
 import { PATHS } from '../../../constants/paths.js';
 import { getItem, saveItem } from '../../../services/legalizationService.js';
 import { copyOf } from './copyOf.js';
@@ -24,8 +25,12 @@ const TABS = [
     label: 'Application form',
     note: 'Only the fields of this service are listed. Fields for all services are in the Application Form Builder.',
   },
-  { id: 'sections', label: 'Page content' },
+  { id: 'documents', label: 'Required documents' },
+  { id: 'heroes', label: 'Hero content' },
+  { id: 'sections', label: 'Detailed content' },
+  { id: 'steps', label: 'Process steps' },
   { id: 'faqs', label: 'FAQs' },
+  { id: 'reviews', label: 'Reviews' },
   { id: 'seo', label: 'SEO' },
 ];
 
@@ -113,15 +118,13 @@ export function ServiceEditor({ id }) {
       {isReady && !isNew && (
         <div className="mb-5 flex flex-wrap gap-2">
           {TABS.map(({ id: tabId, label }) => (
-            <button
+            <ToggleButton
               key={tabId}
-              type="button"
-              aria-pressed={tabId === tab.id}
+              isOn={tabId === tab.id}
               onClick={() => setSearchParams({ tab: tabId })}
-              className="min-h-11 rounded-lg border border-line bg-white px-4 font-medium transition-colors hover:border-primary aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-white"
             >
               {label}
-            </button>
+            </ToggleButton>
           ))}
         </div>
       )}
@@ -144,7 +147,7 @@ export function ServiceEditor({ id }) {
             key={tab.id}
             name={tab.id}
             resource={LEGALIZATION_RESOURCES[tab.id]}
-            serviceId={id}
+            scope={{ serviceId: id }}
           />
         </>
       )}

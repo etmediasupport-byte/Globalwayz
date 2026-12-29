@@ -5,13 +5,18 @@ const NEWEST_FIRST = [{ createdAt: 'desc' }, { id: 'asc' }];
 const ENQUIRY_INCLUDE = {
   service: nameOf,
   country: nameOf,
+  originCountry: nameOf,
+  state: nameOf,
   application: { select: { id: true, number: true } },
 };
 const APPLICATION_INCLUDE = {
   service: nameOf,
   country: nameOf,
+  originCountry: nameOf,
   state: nameOf,
   city: nameOf,
+  deliveryCountry: nameOf,
+  deliveryState: nameOf,
   visaCategory: nameOf,
   processingTime: nameOf,
   translationOption: { select: { sourceLanguage: true, targetLanguage: true } },

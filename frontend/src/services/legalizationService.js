@@ -9,8 +9,10 @@ export async function getLegalizationOverview({ signal } = {}) {
   return data;
 }
 
-export async function getLegalizationService(slug, { signal } = {}) {
+/** address: { destination, originCountry, state, city } web addresses, for a combination. */
+export async function getLegalizationService(slug, address, { signal } = {}) {
   const { data } = await apiClient.get(`/legalization/services/${encodeURIComponent(slug)}`, {
+    params: address,
     signal,
   });
   return data.service;
@@ -22,6 +24,15 @@ export async function getLegalizationQuote(slug, choices, { signal } = {}) {
     { params: choices, signal },
   );
   return data.quote;
+}
+
+/** kind: countries, states or cities */
+export async function getLegalizationPlace(kind, slug, { signal } = {}) {
+  const { data } = await apiClient.get(
+    `/legalization/places/${kind}/${encodeURIComponent(slug)}`,
+    { signal },
+  );
+  return data.place;
 }
 
 export async function sendEnquiry(values) {
@@ -75,6 +86,30 @@ export async function setItemArchived(resource, id, isArchived) {
 
 export async function deleteItem(resource, id) {
   await apiClient.delete(`${ADMIN}/${resource}/${id}`);
+}
+
+// --- Admin: combinations ---
+
+/** Resolves to { created, existing }. */
+export async function createMappings(values) {
+  const { data } = await apiClient.post(`${ADMIN}/mappings/generate`, values);
+  return data;
+}
+
+/** Also copies the content made for exactly that combination. */
+export async function duplicateMapping(id, values) {
+  await apiClient.post(`${ADMIN}/mappings/${id}/duplicate`, values);
+}
+
+/** How many active items each level has, by kind of content. */
+export async function getContentLevels(place, { signal } = {}) {
+  const { data } = await apiClient.get(`${ADMIN}/content-levels`, { params: place, signal });
+  return data.levels;
+}
+
+/** from and to: { serviceId, countryId, originCountryId, stateId } */
+export async function copyContent(resource, from, to) {
+  await apiClient.post(`${ADMIN}/${resource}/copy`, { from, to });
 }
 
 // --- Admin: everything else ---
