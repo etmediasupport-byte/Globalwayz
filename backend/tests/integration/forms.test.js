@@ -465,10 +465,10 @@ describe('the application of a customer', () => {
     });
     const { status } = await post('choices', { ...choices, documentCount: 3 });
     expect(status).toBe(200);
-    expect(applications.updateOpenQuote.mock.calls[0]).toMatchObject([ENQUIRY, { documentCount: 3, total: '1000.00' }]);
+    expect(applications.updateOpenQuote.mock.calls[0]).toMatchObject([ENQUIRY, { documentCount: 3, total: '1000.00' }, []]);
     // The same choices keep the price of the quote.
     await post('choices', { ...choices, documentCount: 1 });
-    expect(applications.updateOpenQuote.mock.calls[1]).toEqual([ENQUIRY, {}]);
+    expect(applications.updateOpenQuote.mock.calls[1]).toEqual([ENQUIRY, {}, []]);
     applications.updateOpenQuote.mockResolvedValue(false);
     expect((await post('choices', { ...choices, documentCount: 3 })).body.code).toBe('CONVERTED');
   });

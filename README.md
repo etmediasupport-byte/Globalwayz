@@ -3,8 +3,8 @@
 Visa Application Management Platform. One React application serves the public website and all four
 dashboards (Super Admin, Staff, Travel Partner, Customer), backed by one Express API.
 
-**Status:** the public home page, Super Admin sign-in and Apostille Management are in place. Other
-accounts, online applications by customers and visa features are not built yet.
+**Status:** the public home page, Apostille Management, the accounts of staff and customers, and online
+applications for document services are in place. Travel partners and visa features are not built yet.
 
 ## Requirements
 
@@ -122,13 +122,36 @@ Three places are never mixed up:
 - A service without combinations is offered wherever its availability lists allow. As soon as it has
   one, customers get it only for combinations that are published, active and valid. The list in the
   dashboard says why a combination is hidden.
-- **Inheritance:** hero, prices, processing times, documents, form fields, sections, steps, FAQs,
-  reviews and SEO can each be set for the service, an origin, a destination, or both together. The
+- **Inheritance:** hero, prices, processing times, documents, form fields, sections, steps, FAQs
+  and SEO can each be set for the service, an origin, a destination, or both together. The
   most specific level wins, and a destination beats an origin. The rules are in
   `legalization.places.js`, with a small copy for forms in `frontend/src/utils/places.js`.
 - Heroes are merged part by part and processing times by option. Everything else is replaced as a whole.
 - Pages: `/legalization/<service>/<destination>/<country>/<state>/<city>` (the places after the
   destination are optional), `/destinations/<country>` and `/issued-in/<state>/<city>`.
+
+#### FAQs, process steps, required documents and reviews
+
+Each has its own page in the menu, with search, filters, bulk actions, "Change order" and "Preview".
+
+- **Where questions, steps and documents are shown:** everywhere, or limited to a category or a
+  service, and to a place. The closest level that has active records replaces all others: service,
+  then category (the nearest one first), then place, then general (`pickForPage` in
+  `legalization.places.js`). "Copy to…" adds inactive copies for other services or places.
+- **Answers** come from the text editor and are cleaned like the texts of the page builder.
+- **Sample documents** are public files in `STORAGE_ROOT/public-images`. Never upload the document of a
+  real customer.
+- **Reviews** are public only while they are approved (`status`). There are two kinds:
+  - A customer writes one with the secret link of a completed application, at `/review#<secret>`. The
+    link is made on the application, or emailed when the "Application completed" email is on. It works
+    once and for 90 days, and only its hash is stored. Nobody can change what the customer wrote. Only
+    these are called "Verified customer".
+  - An imported review needs its source and a note about the permission before it can be approved. The
+    website shows "From <source>", never "verified". The checkbox about the original is internal.
+- A service page shows the reviews of the service, those for the same place first; the page of a place
+  those of the place. Without any, both show reviews that are about no service and no place. Each review
+  says what it is about.
+- Sections without published records are left out of the page.
 
 #### Prices and processing times
 
@@ -249,6 +272,32 @@ secret, `/apply` shows the calculator. The code is in
 - **Emails:** `APPLICATION_CREATED` to the customer and `APPLICATION_TEAM` to your team, when they are
   turned on in Notification Settings.
 
+#### Enquiries, quotations and applications
+
+**Apostille Management → Applications and Enquiries** lists everything customers send. The code calls an
+enquiry or application a *case* (`cases.*.js`), because both have a status, a history and messages.
+
+- **Statuses** are managed on their own tab. The 13 standard ones can be renamed, reordered and turned
+  off, but not archived, because the website sets some of them itself: *Enquiry Received*,
+  *Quotation Generated*, *Application Submitted*, *Documents Awaited* and *Documents Received*. Your own can be added. The
+  *stage* of a status decides its colour and rules: only *Completed* allows reviews, and *Closed* ends
+  messages from the customer.
+- **Prices** are revised with a reason, which the customer sees with the old and new price. A revised
+  price stays until somebody changes it again or changes a choice that affects the price.
+- **Documents** can be requested in an application. The customer uploads them on the tracking page.
+- **History:** every action is saved in `legalization_events` with its time and person, also downloads
+  and exports. Nothing in the API changes or deletes these. The *Audit trail* tab shows all of them.
+- **CSV export** contains what the filters match. Only Super Admins can export.
+- **Tracking:** customers follow their cases at `/track` or, with an account, on their dashboard. A
+  reference number opens nothing. They first prove that they own the email address with a code of six
+  digits, which works for 10 minutes. This sets an HTTP-only cookie for 2 hours that only works for
+  tracking (`tracking.*.js`). Phone numbers cannot be verified, because no SMS provider is connected.
+- **Accounts:** `/register` uses the same kind of code. It also replaces a forgotten password of a
+  customer, but never the password of your team.
+- **Emails:** codes are always sent once SMTP is set up; without it nobody can use tracking or register.
+  Messages, document requests and new prices are emailed by default. Emails about status changes are off
+  until you turn on "Application updated" under Notifications.
+
 #### Page builder
 
 Builds the page of every service, country, state, city and combination from sections. Open it from
@@ -312,8 +361,8 @@ The admin arranges the menus under **Navigation Management** (`/admin/navigation
 ### Permissions
 
 `backend/src/constants/permissions.js` maps roles to permissions, and `requirePermissions` checks them.
-Super Admins can do everything. Staff can only read the catalogue, not customers' enquiries or
-applications.
+Super Admins can do everything. Staff can read the catalogue, and work on the enquiries and
+applications that a Super Admin assigned to them. They cannot assign, export or see the audit trail.
 
 ### Security rules
 
@@ -334,6 +383,8 @@ The admin signs in at `/admin`. Create the account, or reset its password, with:
 ```bash
 ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run admin:create -w backend
 ```
+
+Add `ADMIN_ROLE=STAFF` for a staff account, which signs in at `/login`.
 
 Only a bcrypt hash is stored. Resetting the password ends existing sessions.
 

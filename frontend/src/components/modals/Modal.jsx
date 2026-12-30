@@ -17,6 +17,8 @@ export function Modal({ title, onClose, isWide = false, children }) {
       ref={ref}
       aria-labelledby={titleId}
       onCancel={(event) => {
+        // A file input inside also reports that choosing a file was cancelled.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         onClose();
       }}

@@ -1,12 +1,25 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue, useEffect, useState } from 'react';
 import { CONTROL } from '../forms/controlStyles.js';
 import { Button } from '../ui/Button.jsx';
 import { LoadError } from '../ui/LoadError.jsx';
 import { EmptyState } from '../ui/Panel.jsx';
 import { DataTable } from './DataTable.jsx';
 
-function Filter({ label, options, value, onChange }) {
+function Filter({ label, kind, options, value, onChange }) {
+  if (kind === 'date') {
+    return (
+      <label className="flex items-center gap-2 text-muted">
+        {label}
+        <input
+          type="date"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className={`${CONTROL} w-auto! text-primary`}
+        />
+      </label>
+    );
+  }
   return (
     <select
       aria-label={label}
@@ -24,10 +37,18 @@ function Filter({ label, options, value, onChange }) {
   );
 }
 
+// What was searched for in a list, until the page is loaded again. It can have names of customers, so
+// it is not kept in the address or the browser.
+const remembered = new Map();
+const NOTHING = { search: '', chosen: {}, page: 1 };
+
 /**
  * A searchable, filterable list with pages. fetchPage(params, { signal }) resolves to
  * { items, page, pageCount, total }.
- * filters: [{ name, label, options: [{ id, name }] }]; each name is sent as a parameter.
+ * filters: [{ name, label, options: [{ id, name }] }], or { name, label, kind: 'date' }; each name
+ * is sent as a parameter.
+ * action: a button beside the title, or a function that makes it from the parameters.
+ * rememberAs: a name under which the filters are kept while another page is shown.
  * bulk: { actions: [{ id, label }], onRun(ids, action), nameOf(row), isBusy } adds row selection.
  */
 export function ListPanel({
@@ -43,10 +64,12 @@ export function ListPanel({
   renderActions,
   emptyText,
   bulk,
+  rememberAs,
 }) {
-  const [search, setSearch] = useState('');
-  const [chosen, setChosen] = useState({});
-  const [page, setPage] = useState(1);
+  const [start] = useState(() => remembered.get(rememberAs) ?? NOTHING);
+  const [search, setSearch] = useState(start.search);
+  const [chosen, setChosen] = useState(start.chosen);
+  const [page, setPage] = useState(start.page);
   const [selected, setSelected] = useState([]);
 
   const params = { ...chosen, q: useDeferredValue(search) || undefined, page };
@@ -55,6 +78,10 @@ export function ListPanel({
     queryFn: ({ signal }) => fetchPage(params, { signal }),
     placeholderData: keepPreviousData,
   });
+
+  useEffect(() => {
+    if (rememberAs) remembered.set(rememberAs, { search, chosen, page });
+  }, [rememberAs, search, chosen, page]);
 
   // The last item of a page may have been archived or deleted.
   if (data && page > data.pageCount) setPage(data.pageCount);
@@ -75,7 +102,7 @@ export function ListPanel({
             {title}
             {data && <span className="ml-2 text-base font-medium text-muted">{data.total}</span>}
           </h2>
-          {action}
+          {typeof action === 'function' ? action(params) : action}
         </div>
         {intro && <p className="max-w-3xl text-muted">{intro}</p>}
         <div className="flex flex-wrap gap-3">
@@ -92,10 +119,11 @@ export function ListPanel({
               className={`${CONTROL} sm:max-w-72`}
             />
           )}
-          {filters.map(({ name, label, options }) => (
+          {filters.map(({ name, label, kind, options }) => (
             <Filter
               key={name}
               label={label}
+              kind={kind}
               options={options}
               value={chosen[name] ?? ''}
               onChange={(value) => {

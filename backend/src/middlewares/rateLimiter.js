@@ -51,6 +51,37 @@ export const fileRateLimiter = rateLimit({
     next(new AppError(429, 'RATE_LIMITED', 'Too many files were uploaded. Please try again later.')),
 });
 
+/** Slows down who asks for codes for many addresses. Codes for one address are limited as well. */
+export const codeRateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 15,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (req, res, next) =>
+    next(new AppError(429, 'RATE_LIMITED', 'Too many codes were sent. Try again in an hour.')),
+});
+
+/** Slows down guessing of codes: only wrong ones count. */
+export const codeCheckRateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  skipSuccessfulRequests: true,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (req, res, next) =>
+    next(new AppError(429, 'RATE_LIMITED', 'Too many wrong codes. Try again in an hour.')),
+});
+
+/** Messages of customers about their applications. */
+export const messageRateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (req, res, next) =>
+    next(new AppError(429, 'RATE_LIMITED', 'Too many messages sent. Please try again later.')),
+});
+
 export const apiRateLimiter = rateLimit({
   windowMs: env.RATE_LIMIT_WINDOW_MS,
   limit: env.RATE_LIMIT_MAX,

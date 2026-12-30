@@ -128,13 +128,21 @@ export function TreePicker({ field, options, control, error }) {
 
 export function IconPicker({ field, control }) {
   const { field: input } = useController({ name: field.name, control });
-  return <IconChoice label={field.label} value={input.value} onChange={input.onChange} />;
+  return (
+    <IconChoice
+      label={field.label}
+      value={input.value}
+      onChange={input.onChange}
+      hasNone={field.hasNone}
+    />
+  );
 }
 
-export function ImagePicker({ field, control, error }) {
+function UploadPicker({ field, control, error, isSample }) {
   const { field: input } = useController({ name: field.name, control });
   return (
     <ImageUpload
+      isSample={isSample}
       label={field.label}
       hint={field.hint}
       value={input.value}
@@ -143,3 +151,7 @@ export function ImagePicker({ field, control, error }) {
     />
   );
 }
+
+export const ImagePicker = (props) => <UploadPicker {...props} />;
+/** An example that customers can open. */
+export const FilePicker = (props) => <UploadPicker {...props} isSample />;

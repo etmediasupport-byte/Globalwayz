@@ -1,10 +1,13 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { useId } from 'react';
+import { lazy, Suspense, useId } from 'react';
 import { get, set, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { Button } from '../ui/Button.jsx';
 import { CONTROL } from './controlStyles.js';
-import { ChecklistPicker, IconPicker, ImagePicker, TreePicker } from './pickers.jsx';
+import { ChecklistPicker, FilePicker, IconPicker, ImagePicker, TreePicker } from './pickers.jsx';
 import { RowsControl } from './RowsControl.jsx';
+
+// Only the dashboard needs it, and it is large.
+const RichTextPicker = lazy(() => import('./RichTextPicker.jsx'));
 
 const EMPTY = { checkbox: false, checklist: [], items: [], rows: [] };
 const emptyValue = (field) => field.initial ?? EMPTY[field.kind] ?? '';
@@ -112,7 +115,7 @@ function ItemsControl({ field, control, register, error }) {
   );
 }
 
-function Control({ field, options, value, control, register, error }) {
+function Control({ field, options, value, isDisabled, control, register, error }) {
   const id = useId();
   const { kind = 'text', name, label, optional } = field;
   // A chosen option is described below the dropdown.
@@ -147,6 +150,17 @@ function Control({ field, options, value, control, register, error }) {
   }
   if (kind === 'icon') return <IconPicker {...{ field, control }} />;
   if (kind === 'image') return <ImagePicker {...{ field, control, error }} />;
+  if (kind === 'file') return <FilePicker {...{ field, control, error }} />;
+  if (kind === 'richText') {
+    return (
+      <div>
+        <Suspense fallback={<p role="status">Loading the editor…</p>}>
+          <RichTextPicker {...{ field, control }} />
+        </Suspense>
+        <ErrorText error={error} />
+      </div>
+    );
+  }
   if (kind === 'tree') {
     return (
       <div className="space-y-5">
@@ -159,7 +173,7 @@ function Control({ field, options, value, control, register, error }) {
   const props = {
     id,
     className: CONTROL,
-    disabled: field.isDisabled,
+    disabled: isDisabled,
     'aria-invalid': Boolean(error),
     'aria-describedby': `${id}-hint ${id}-error`,
     ...register(name),
@@ -199,8 +213,10 @@ function Control({ field, options, value, control, register, error }) {
  *
  * Field: { name, label, kind?, inputType?, options?, filterOption?, hint?, optional?, initial?,
  *          emptyLabel?, isDisabled?, showIf? }
- * kind:  text (default), textarea, select, checkbox, items, rows (RowsControl.jsx), or one of pickers.jsx: checklist, tree,
- *        icon and image. "heading" is only a title between fields.
+ * kind:  text (default), textarea, select, checkbox, items, rows (RowsControl.jsx), richText
+ *        (RichTextPicker.jsx), or one of pickers.jsx: checklist, tree, icon, image and file.
+ *        "heading" is only a title between fields.
+ * isDisabled: true, or a function of the values. The value is still sent.
  * filterOption(option, values, options) narrows the options using the other values in the form.
  *
  * Without onSave the form is only a preview and has no buttons.
@@ -262,6 +278,9 @@ export function RecordForm({
           field={field}
           options={offeredOptions(field, optionsFor(field), current)}
           value={get(current, field.name)}
+          isDisabled={
+            typeof field.isDisabled === 'function' ? field.isDisabled(current) : field.isDisabled
+          }
           control={control}
           register={register}
           error={get(errors, field.name)}

@@ -16,6 +16,14 @@ export const receiveImage = multer({
   limits: { fileSize: MAX_IMAGE_MB * 1024 * 1024, files: 1 },
 }).single('image');
 
+const MAX_SAMPLE_MB = 10;
+
+/** Reads one file named "file" into memory. */
+export const receiveSample = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_SAMPLE_MB * 1024 * 1024, files: 1 },
+}).single('file');
+
 const startsWith = (buffer, bytes, offset = 0) =>
   buffer.subarray(offset, offset + bytes.length).equals(Buffer.from(bytes));
 
@@ -29,10 +37,16 @@ export function detectImageExtension(buffer) {
   throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Choose a JPEG, PNG or WebP image');
 }
 
-/** Saves an image under a random name, and resolves to that name. */
-export async function saveImage(buffer) {
-  const name = `${randomUUID()}.${detectImageExtension(buffer)}`;
+async function save(buffer, extension) {
+  const name = `${randomUUID()}.${extension}`;
   await mkdir(PUBLIC_IMAGES, { recursive: true });
   await writeFile(path.join(PUBLIC_IMAGES, name), buffer, { flag: 'wx' });
   return name;
 }
+
+/** Saves an image under a random name, and resolves to that name. */
+export const saveImage = async (buffer) => save(buffer, detectImageExtension(buffer));
+
+/** The same for an example of a document, which may also be a PDF. Everyone can open it. */
+export const saveSample = async (buffer) =>
+  save(buffer, startsWith(buffer, [...Buffer.from('%PDF-')]) ? 'pdf' : detectImageExtension(buffer));

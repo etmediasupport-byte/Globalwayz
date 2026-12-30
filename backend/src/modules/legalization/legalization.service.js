@@ -1,4 +1,5 @@
 import { AppError } from '../../utils/AppError.js';
+import { toDay } from '../../utils/days.js';
 import { slugify } from '../../utils/slugify.js';
 import { getPublishedSections } from '../cms/cms.published.js';
 import { isBlock } from './forms.rules.js';
@@ -9,6 +10,7 @@ import {
   completeOrigin,
   offerOf,
   pickClosest,
+  pickForPage,
   validMappings,
 } from './legalization.places.js';
 import { calculateQuote } from './legalization.pricing.js';
@@ -48,28 +50,50 @@ const PUBLISH_FILTERS = {
   draft: { isPublished: false, archivedAt: null },
 };
 
+const APPROVAL_FILTERS = Object.fromEntries(
+  ['PENDING', 'APPROVED', 'REJECTED'].map((status) => [
+    status.toLowerCase(),
+    { status, archivedAt: null },
+  ]),
+);
+
+const orNone = (value) => (value === 'none' ? null : value);
+
 /** "none" asks for items that are not limited to a place of that kind. */
 const placeFilter = (filters) =>
   Object.fromEntries(
     ['countryId', 'originCountryId', 'stateId']
       .filter((key) => filters[key])
-      .map((key) => [key, filters[key] === 'none' ? null : filters[key]]),
+      .map((key) => [key, orNone(filters[key])]),
   );
 
 const toItem = (resource, item) => resource.toItem?.(item) ?? item;
 
-export async function listItems(resource, { q, parentId, status, type, page, ...filters }) {
+export async function listItems(resource, { q, parentId, categoryId, status, type, page, ...filters }) {
   const { searchField, searchWhere, parentField, parentWhere, hasPublish } = resource;
-  const statusFilters = { ...STATUS_FILTERS, ...(hasPublish && PUBLISH_FILTERS) };
+  const { hasScope, hasApproval } = resource;
+  const statusFilters = {
+    ...STATUS_FILTERS,
+    ...(hasPublish && PUBLISH_FILTERS),
+    ...(hasApproval && APPROVAL_FILTERS),
+  };
   const where = {
     ...resource.where,
     ...(resource.hasPlace && placeFilter(filters)),
+    ...(hasScope && categoryId && { categoryId: orNone(categoryId) }),
+    ...Object.fromEntries(
+      Object.entries(resource.filters ?? {})
+        .filter(([key]) => filters[key])
+        .flatMap(([key, toWhere]) => Object.entries(toWhere(filters[key]))),
+    ),
     ...(statusFilters[status] ?? { archivedAt: null }),
     ...(type && resource.hasType && { type }),
     ...(parentId && parentWhere?.(parentId)),
     ...(q && searchField && { [searchField]: { contains: q } }),
     ...(q && searchWhere?.(q)),
-    ...(parentId && parentField && { [parentField]: parentId }),
+    ...(parentId && parentField && {
+      [parentField]: hasScope || hasApproval ? orNone(parentId) : parentId,
+    }),
   };
   const { items, total } = await repository.listItems(resource, {
     where,
@@ -134,14 +158,22 @@ async function findItem(resource, id) {
   return item;
 }
 
+function assertNotArchived({ archivedAt }) {
+  if (archivedAt) {
+    throw new AppError(409, 'ARCHIVED', 'Restore this from the archive before changing it');
+  }
+}
+
+function assertAllowed(resource, item) {
+  const problem = resource.check?.(item);
+  if (problem) throw new AppError(422, 'VALIDATION_ERROR', problem.message, [problem]);
+}
+
 /** Finds an item that may be changed, and checks it against the resource's own rule. */
 async function findEditable(resource, id, changes) {
   const item = await findItem(resource, id);
-  if (item.archivedAt) {
-    throw new AppError(409, 'ARCHIVED', 'Restore this from the archive before changing it');
-  }
-  const problem = resource.check?.({ ...item, ...changes });
-  if (problem) throw new AppError(422, 'VALIDATION_ERROR', problem.message, [problem]);
+  assertNotArchived(item);
+  assertAllowed(resource, { ...item, ...changes });
   return item;
 }
 
@@ -151,6 +183,7 @@ const assertNotFixed = (resource) => {
 
 export async function createItem(resource, input) {
   assertNotFixed(resource);
+  assertAllowed(resource, input);
   await assertValidParent(resource, null, input.parentId);
   await resource.validate?.(input, null);
   const data = await toData(resource, input, true);
@@ -163,8 +196,9 @@ export async function createItem(resource, input) {
   return repository.createItem(resource, data);
 }
 
-export async function updateItem(resource, id, input) {
-  const current = await findEditable(resource, id, input);
+export async function updateItem(resource, id, values) {
+  const current = await findEditable(resource, id, values);
+  const input = resource.onlyFrom?.(values, current) ?? values;
   await assertValidParent(resource, id, input.parentId);
   await resource.validate?.(input, id);
   const data = await toData(resource, input, false);
@@ -174,7 +208,19 @@ export async function updateItem(resource, id, input) {
   return repository.updateItem(resource, id, data);
 }
 
+/** An approved item is active, and any other is not. */
+const approvalData = (status) => ({ status, isActive: status === 'APPROVED' });
+
+export async function setItemApproval(resource, id, status) {
+  if (!resource.hasApproval) throw notFound();
+  // What is not shown needs no complete record.
+  if (status === 'APPROVED') await findEditable(resource, id, {});
+  else assertNotArchived(await findItem(resource, id));
+  return toItem(resource, await repository.updateItem(resource, id, approvalData(status)));
+}
+
 export async function setItemStatus(resource, id, isActive) {
+  if (resource.hasApproval) throw notFound();
   await findEditable(resource, id, { isActive });
   return repository.updateItem(resource, id, { isActive });
 }
@@ -190,21 +236,32 @@ const BULK_CHANGES = {
   deactivate: () => ({ isActive: false }),
   publish: () => ({ isPublished: true }),
   unpublish: () => ({ isPublished: false }),
-  archive: () => ({ isActive: false, archivedAt: new Date() }),
+  archive: ({ hasApproval }) => ({
+    isActive: false,
+    archivedAt: new Date(),
+    ...(hasApproval && approvalData('PENDING')),
+  }),
+};
+const APPROVAL_CHANGES = {
+  approve: () => approvalData('APPROVED'),
+  reject: () => approvalData('REJECTED'),
+  archive: BULK_CHANGES.archive,
 };
 
 /** Changes several items at once and returns how many. Archived items are left alone. */
 export async function changeItems(resource, { ids, action }) {
   assertNotFixed(resource);
-  if (action.endsWith('publish') && !resource.hasPublish) throw notFound();
+  const change = (resource.hasApproval ? APPROVAL_CHANGES : BULK_CHANGES)[action];
+  if (!change || (action.endsWith('publish') && !resource.hasPublish)) throw notFound();
   return repository.updateItems(
     resource,
     {
       id: { in: ids },
       archivedAt: null,
       ...(action === 'archive' && resource.protectedBy && { [resource.protectedBy]: null }),
+      ...(action === 'approve' && resource.canApprove),
     },
-    BULK_CHANGES[action](),
+    change(resource),
   );
 }
 
@@ -234,6 +291,7 @@ export async function setItemArchived(resource, id, isArchived) {
   return repository.updateItem(resource, id, {
     archivedAt: isArchived ? new Date() : null,
     isActive: false,
+    ...(resource.hasApproval && approvalData('PENDING')),
   });
 }
 
@@ -308,8 +366,8 @@ export async function getStatistics() {
     activeCountries: counts.countries,
     activeStates: counts.states,
     totalEnquiries: counts.enquiries,
-    pendingApplications: applications.PENDING ?? 0,
-    processingApplications: applications.PROCESSING ?? 0,
+    pendingApplications: applications.NEW ?? 0,
+    processingApplications: (applications.WAITING ?? 0) + (applications.WORKING ?? 0),
     completedApplications: applications.COMPLETED ?? 0,
   };
 }
@@ -343,14 +401,17 @@ export const getCalculatorFields = async (serviceId, choices) =>
 // --- Public ---
 
 export async function getOverview() {
-  const [services, categories, destinations, content, seo] = await Promise.all([
+  const [services, categories, destinations, sections, records, reviews, seo] = await Promise.all([
     repository.findVisibleServices(),
     repository.findActiveCategories(),
     repository.findDestinations(),
-    repository.findMainContent(),
+    repository.findMainSections(),
+    getRecords(),
+    findReviews([{}]),
     repository.findActiveSeo(MAIN_PAGE_KEY),
   ]);
-  return { services, categories, destinations, ...content, meta: toMeta(seo) };
+  const { steps, faqs } = records;
+  return { services, categories, destinations, sections, steps, faqs, reviews, meta: toMeta(seo) };
 }
 
 const toMeta = (seo) =>
@@ -433,16 +494,6 @@ function mergeHero({ name, summary, description, heroImage }, heroes) {
     description: part('description'),
     image: part('image'),
   };
-}
-
-/** Steps and other sections are inherited separately, and shown in their saved order. */
-function mergeSections(sections) {
-  const isSteps = ({ type }) => type === 'STEPS';
-  const shown = new Set([
-    ...pickClosest(sections.filter(isSteps)),
-    ...pickClosest(sections.filter((section) => !isSteps(section))),
-  ]);
-  return sections.filter((section) => shown.has(section));
 }
 
 /** Links to the destinations of a service, or from a combination to its more specific ones. */
@@ -572,21 +623,113 @@ async function relatedServices({ id, categoryId }, places, choices) {
     .map((offer) => toServiceLink(offer, places?.country));
 }
 
-/** Those of the page. Without any, the general ones of the main page. */
-async function withGeneral({ faqs, reviews }) {
-  if (faqs.length > 0 && reviews.length > 0) return { faqs, reviews };
-  const general = await repository.findMainContent();
-  return {
-    faqs: faqs.length > 0 ? faqs : general.faqs,
-    reviews: reviews.length > 0 ? reviews : general.reviews,
-  };
+// --- Questions, steps, documents and reviews ---
+
+/** The category of a service and those above it, closest first. */
+async function categoryPath(categoryId) {
+  if (!categoryId) return [];
+  const parents = new Map(
+    (await repository.findCategoryParents()).map(({ id, parentId }) => [id, parentId]),
+  );
+  const path = [];
+  for (let id = categoryId; id && !path.includes(id); id = parents.get(id)) path.push(id);
+  return path;
+}
+
+const SCOPE_KEYS = ['serviceId', 'categoryId', 'countryId', 'originCountryId', 'stateId'];
+const withoutScope = (record) =>
+  Object.fromEntries(Object.entries(record).filter(([key]) => !SCOPE_KEYS.includes(key)));
+
+/** The closest records of each kind for a service, a place, both, or the main page. */
+async function getRecords({ service, choices = {}, withDrafts = false } = {}) {
+  const categoryIds = await categoryPath(service?.categoryId);
+  const records = await repository.findRecords(
+    { serviceId: service?.id, categoryIds, choices },
+    { withDrafts },
+  );
+  return Object.fromEntries(
+    Object.entries(records).map(([kind, rows]) => [
+      kind,
+      pickForPage(rows, categoryIds).map(withoutScope),
+    ]),
+  );
+}
+
+const MAX_REVIEWS = 12;
+/** Reviews that are about no service and no place. */
+const GENERAL_REVIEWS = {
+  serviceId: null,
+  countryId: null,
+  originCountryId: null,
+  stateId: null,
+};
+
+const toPublicReview = ({ service, country, applicationId, reviewDate, ...review }) => ({
+  id: review.id,
+  customerName: review.customerName,
+  image: review.image,
+  rating: review.rating,
+  text: review.text,
+  reviewDate: toDay(reviewDate),
+  // Only the link of a completed application proves that someone was a customer.
+  isVerified: Boolean(applicationId),
+  sourceName: review.sourceName,
+  sourceUrl: review.sourceUrl,
+  about: [service?.name, country?.name].filter(Boolean).join(', '),
+});
+
+/** The first of these conditions with any reviews. They say what they are about, so none is misleading. */
+async function findReviews(conditions, { choices = {}, withDrafts = false } = {}) {
+  for (const where of conditions) {
+    const reviews = await repository.findReviews(where, { withDrafts });
+    if (reviews.length === 0) continue;
+    const isSamePlace = (review) =>
+      Number(
+        ['countryId', 'stateId'].some((key) => choices[key] && review[key] === choices[key]),
+      );
+    return reviews
+      .toSorted((a, b) => isSamePlace(b) - isSamePlace(a))
+      .slice(0, MAX_REVIEWS)
+      .map(toPublicReview);
+  }
+  return [];
+}
+
+const placeReviews = ({ countryId, stateId }) =>
+  stateId ? { stateId } : countryId ? { countryId } : {};
+const reviewConditions = (serviceId, choices) =>
+  serviceId
+    ? [{ serviceId }, GENERAL_REVIEWS]
+    : [placeReviews(choices), GENERAL_REVIEWS];
+
+/** What customers see of one kind of record on a page. With drafts, what they would see. */
+export async function previewRecords(name, { serviceId, withDrafts, ...place }) {
+  const { hasScope, hasApproval } = getResource(name);
+  if (!hasScope && !hasApproval) throw notFound();
+  const options = { choices: await completeOrigin(place), withDrafts: withDrafts === 'true' };
+  if (hasApproval) return findReviews(reviewConditions(serviceId, options.choices), options);
+  const service = serviceId ? await repository.findServiceById(serviceId) : undefined;
+  if (service === null) throw notFound();
+  return (await getRecords({ service, ...options }))[name];
 }
 
 /** found: the result of findPage. sections: what to show, or a promise of it. */
 async function toServicePage(found, sections) {
   const { service, offer, places, choices } = found;
-  const [content, pageSections, quote, fields, lists, meta, related] = await Promise.all([
+  const [
+    content,
+    records,
+    reviews,
+    pageSections,
+    quote,
+    fields,
+    lists,
+    meta,
+    related,
+  ] = await Promise.all([
     repository.findServiceContent(service.id, choices),
+    getRecords({ service, choices }),
+    findReviews(reviewConditions(service.id, choices), { choices }),
     Promise.resolve(sections).then(withServices),
     calculateQuote(service.id, choices),
     askedFields(service.id, choices),
@@ -618,12 +761,9 @@ async function toServicePage(found, sections) {
     pageSections,
     // The price and speeds before the customer chooses anything.
     quote,
-    documents: pickClosest(content.documents),
-    sections: mergeSections(content.sections),
-    ...(await withGeneral({
-      faqs: pickClosest(content.faqs),
-      reviews: pickClosest(content.reviews),
-    })),
+    sections: pickClosest(content.sections),
+    ...records,
+    reviews,
     related,
     fields,
     ...offeredPlaces(isOffered, lists),
@@ -689,14 +829,16 @@ export async function previewPlacePage(pageKind, names, sections) {
 
 async function toPlacePage(kind, { seoTitle, seoDescription, ...place }, sections) {
   const choices = PLACE_CHOICES[kind](place);
-  const [offers, pageSections, general] = await Promise.all([
+  const [offers, pageSections, records, reviews] = await Promise.all([
     repository.findVisibleOffers(choices),
     Promise.resolve(sections).then(withServices),
-    withGeneral({ faqs: [], reviews: [] }),
+    getRecords({ choices }),
+    findReviews(reviewConditions(null, choices), { choices }),
   ]);
   return {
     ...place,
-    ...general,
+    ...records,
+    reviews,
     kind,
     pageSections,
     // What the cost calculator starts with.
@@ -723,7 +865,11 @@ const CONTACT_META = {
 const PAGE_META = [
   [/^\/apply$/, async () => APPLY_META],
   [/^\/contact$/, async () => CONTACT_META],
-  [/^\/legalization$/, async () => toMeta(await repository.findActiveSeo(MAIN_PAGE_KEY))],
+  // The page exists also without an SEO entry.
+  [
+    /^\/legalization$/,
+    async () => toMeta(await repository.findActiveSeo(MAIN_PAGE_KEY)) ?? undefined,
+  ],
   [
     /^\/legalization\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?(?:\/([a-z0-9-]+))?(?:\/([a-z0-9-]+))?(?:\/([a-z0-9-]+))?$/,
     async (slug, destination, originCountry, state, city) =>

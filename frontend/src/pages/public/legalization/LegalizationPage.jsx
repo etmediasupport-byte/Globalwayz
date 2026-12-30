@@ -6,7 +6,7 @@ import { PATHS } from '../../../constants/paths.js';
 import { useLegalizationOverview } from '../../../hooks/useLegalizationOverview.js';
 import { usePageMeta } from '../../../hooks/usePageMeta.js';
 import { buildCatalogue } from '../../../utils/catalogue.js';
-import { Faqs, PageSections, Reviews } from './PageSections.jsx';
+import { Faqs, PageSections, Reviews, Steps } from './PageSections.jsx';
 
 function Category({ category, isNested }) {
   const Heading = isNested ? 'h3' : 'h2';
@@ -83,6 +83,7 @@ export default function LegalizationPage() {
           </section>
         )}
         <PageSections sections={data.sections.filter((section) => section !== intro)} />
+        <Steps steps={data.steps} />
         <Faqs faqs={data.faqs} />
         <Reviews reviews={data.reviews} />
       </div>

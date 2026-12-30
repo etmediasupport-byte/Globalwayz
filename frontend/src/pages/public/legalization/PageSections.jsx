@@ -1,9 +1,9 @@
 import { FaqList, PointList, ReviewList } from '../../../components/sections/lists.jsx';
-import { fromFaq, fromReview } from '../../../components/sections/records.js';
+import { fromFaq, fromReview, fromStep } from '../../../components/sections/records.js';
 
 /** The sections of the main legalization page, written in the admin dashboard. */
 export function PageSections({ sections }) {
-  return sections.map(({ id, type, heading, body, items }) => (
+  return sections.map(({ id, heading, body, items }) => (
     <section key={id} className="max-w-3xl">
       <h2 className="text-3xl font-extrabold">{heading}</h2>
       {body && (
@@ -11,11 +11,21 @@ export function PageSections({ sections }) {
       )}
       {items.length > 0 && (
         <div className="mt-6">
-          <PointList items={items} isNumbered={type === 'STEPS'} />
+          <PointList items={items} />
         </div>
       )}
     </section>
   ));
+}
+
+export function Steps({ steps }) {
+  if (steps.length === 0) return null;
+  return (
+    <section className="max-w-3xl">
+      <h2 className="mb-6 text-3xl font-extrabold">Step by step</h2>
+      <PointList items={steps.map(fromStep)} isNumbered />
+    </section>
+  );
 }
 
 export function Faqs({ faqs }) {

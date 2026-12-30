@@ -36,7 +36,6 @@ const TABS = [
   { id: 'sections', label: 'Detailed content', note: REPLACES },
   { id: 'steps', label: 'Process steps', note: REPLACES },
   { id: 'faqs', label: 'FAQs', note: REPLACES },
-  { id: 'reviews', label: 'Reviews', note: REPLACES },
   { id: 'seo', label: 'SEO', note: 'The entry of the most specific level is used.' },
 ];
 
@@ -120,7 +119,11 @@ function Content({ row, levels, counts }) {
               In use for this combination: <strong>{inUse.label}</strong>
             </>
           ) : (
-            'Nothing is set at any level yet.'
+            <>
+              Nothing is set at any level yet.
+              {LEGALIZATION_RESOURCES[tab.id].hasScope &&
+                ' Customers see what is set for its category, or for all services.'}
+            </>
           )}
         </p>
         {wider && countOf(level) === 0 && (

@@ -1,17 +1,24 @@
 // What is managed elsewhere in the dashboard, in the shape of the entries of a section.
 
-export const fromFaq = ({ id, question, answer }) => ({ id, title: question, text: answer });
-export const fromReview = ({ id, customerName, rating, text }) => ({
+/** Answers from before the text editor have no html. */
+export const fromFaq = ({ id, question, answer, answerHtml }) => ({
   id,
-  title: customerName,
-  rating,
-  text,
+  title: question,
+  text: answer,
+  html: answerHtml,
 });
-export const fromDocument = ({ id, name, description, isRequired }) => ({
-  id,
+export const fromStep = ({ stepNumber, description, ...step }) => ({
+  ...step,
+  number: stepNumber,
+  text: description,
+});
+export const fromReview = ({ customerName, ...review }) => ({ ...review, title: customerName });
+export const fromDocument = ({ name, description, acceptedFormats, sampleFile, ...document }) => ({
+  ...document,
   title: name,
   text: description,
-  isRequired,
+  formats: acceptedFormats,
+  sample: sampleFile,
 });
 export const fromField = ({ id, label, helpText, isRequired }) => ({
   id,

@@ -53,7 +53,7 @@ export const SECTION_TYPES = Object.freeze([
     icon: Files,
     hint: 'A checklist of documents.',
     autoTitle: 'Documents you will need',
-    records: 'the documents set for this service and place, and the questions on its form',
+    records: 'the documents from Required Documents Management, and the files the form asks for',
     items: {
       name: 'Documents',
       one: 'document',
@@ -90,7 +90,7 @@ export const SECTION_TYPES = Object.freeze([
     icon: ListOrdered,
     hint: 'Every step in detail, one below the other.',
     autoTitle: 'Step by step',
-    records: 'the steps from Detailed Content',
+    records: 'the steps from Process Steps Management',
     items: {
       name: 'Steps',
       one: 'step',
@@ -154,7 +154,7 @@ export const SECTION_TYPES = Object.freeze([
     icon: CircleHelp,
     hint: 'Questions that open to show the answer.',
     autoTitle: 'Questions and answers',
-    records: 'the questions set for this service and place, or the general ones of the main page',
+    records: 'the questions from FAQ Management',
     items: {
       name: 'Questions',
       one: 'question',
@@ -170,17 +170,8 @@ export const SECTION_TYPES = Object.freeze([
     icon: Star,
     hint: 'What customers say.',
     autoTitle: 'What customers say',
-    records: 'the reviews set for this service and place, or the general ones of the main page',
-    items: {
-      name: 'Reviews',
-      one: 'review',
-      fields: [
-        { ...TITLE, label: 'Name of the customer' },
-        { name: 'rating', label: 'Stars', kind: 'rating' },
-        { ...TEXT, label: 'Review' },
-      ],
-      initial: { rating: 5 },
-    },
+    // They cannot be typed in here, so that every review has a source and was approved.
+    records: 'the approved reviews from Reviews Management',
   },
   {
     id: 'related',

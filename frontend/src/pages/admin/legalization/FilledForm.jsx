@@ -44,18 +44,17 @@ export function FilledForm({ application: { id, formVersion, formAnswers } }) {
   if (!formVersion) return null;
   const steps = Map.groupBy(formAnswers ?? [], ({ step }) => step);
   return (
-    <section className="mt-6 border-t border-line pt-5">
-      <h3 className="text-lg font-bold">Application form</h3>
+    <>
       <p className="mb-3 text-muted">
         {formVersion.template.name}, version {formVersion.number}
       </p>
       {[...steps].map(([title, answers]) => (
         <div key={title} className="mb-4">
-          <h4 className="font-bold">{title}</h4>
+          <h3 className="font-bold">{title}</h3>
           <DetailList rows={answers.map((answer) => [answer.label, valueOf(id, answer)])} />
         </div>
       ))}
-    </section>
+    </>
   );
 }
 

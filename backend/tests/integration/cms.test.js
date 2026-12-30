@@ -283,10 +283,11 @@ describe('preview', () => {
       catalogue[name].mockResolvedValue([]);
     }
     catalogue.findServiceContent.mockResolvedValue({
-      heroes: [], sections: [], faqs: [], reviews: [], documents: [],
+      heroes: [], sections: [],
     });
     catalogue.findVisibleOffers.mockResolvedValue([]);
-    catalogue.findMainContent.mockResolvedValue({ faqs: [], reviews: [] });
+    catalogue.findRecords.mockResolvedValue({ faqs: [], steps: [], documents: [] });
+    catalogue.findReviews.mockResolvedValue([]);
     catalogue.findActiveChoices.mockResolvedValue({
       countries: [], states: [], cities: [], visaCategories: [], translationOptions: [],
     });

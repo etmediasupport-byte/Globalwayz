@@ -13,9 +13,14 @@ export const LEGALIZATION_PAGES = Object.freeze([
   {
     path: 'page-content',
     label: 'Page Content Management',
-    tabs: ['pages', 'heroes', 'sections', 'steps'],
+    tabs: ['pages', 'heroes', 'sections'],
   },
-  { path: 'required-documents', label: 'Required Documents', tabs: ['documents'] },
+  {
+    path: 'required-documents',
+    label: 'Required Documents Management',
+    tabs: ['documents'],
+  },
+  { path: 'process-steps', label: 'Process Steps Management', tabs: ['steps'] },
   { path: 'pricing', label: 'Pricing Rules and Simulator', tabs: ['prices', 'simulator'] },
   {
     path: 'processing-time',
@@ -35,10 +40,10 @@ export const LEGALIZATION_PAGES = Object.freeze([
   {
     path: 'applications',
     label: 'Applications and Enquiries',
-    tabs: ['applications', 'enquiries'],
+    tabs: ['applications', 'enquiries', 'statuses', 'audit'],
   },
   { path: 'tracking', label: 'Application Tracking', tabs: ['tracking'] },
-  { path: 'faqs', label: 'FAQs Management', tabs: ['faqs'] },
+  { path: 'faqs', label: 'FAQ Management', tabs: ['faqs'] },
   { path: 'reviews', label: 'Reviews Management', tabs: ['reviews'] },
   { path: 'notifications', label: 'Notification Settings', tabs: ['notifications'] },
   { path: 'seo', label: 'SEO Management', tabs: ['seo'] },

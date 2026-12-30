@@ -192,6 +192,8 @@ export async function findReferences() {
     processingOptions,
     translationOptions,
     options,
+    statuses,
+    staff,
   ] = await Promise.all([
     prisma.legalizationService.findMany(tree),
     prisma.legalizationCategory.findMany(tree),
@@ -239,8 +241,26 @@ export async function findReferences() {
       },
       orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
     }),
+    prisma.legalizationStatus.findMany({
+      select: {
+        ...byName.select,
+        description: true,
+        stage: true,
+        isForEnquiries: true,
+        isForApplications: true,
+      },
+      orderBy: BY_ORDER,
+    }),
+    // Those who can work on enquiries and applications.
+    prisma.user.findMany({
+      where: { role: { in: ['SUPER_ADMIN', 'STAFF'] } },
+      select: { id: true, email: true, isActive: true },
+      orderBy: { email: 'asc' },
+    }),
   ]);
   return {
+    statuses,
+    staff: staff.map(({ email, ...user }) => ({ ...user, name: email })),
     services,
     categories,
     countries,
@@ -254,23 +274,28 @@ export async function findReferences() {
   };
 }
 
+/** applications: how many there are of each stage. */
 export async function countStatistics() {
   const prisma = await getPrisma();
   const kept = { archivedAt: null };
-  const [services, countries, states, enquiries, byStatus] = await Promise.all([
+  const [services, countries, states, enquiries, byStatus, statuses] = await Promise.all([
     prisma.legalizationService.count({ where: kept }),
     prisma.country.count({ where: ACTIVE }),
     prisma.state.count({ where: ACTIVE }),
     prisma.legalizationEnquiry.count({ where: kept }),
     prisma.legalizationApplication.groupBy({
-      by: ['status'],
+      by: ['statusId'],
       where: kept,
       _count: { _all: true },
     }),
+    prisma.legalizationStatus.findMany({ select: { id: true, stage: true } }),
   ]);
-  const applications = Object.fromEntries(
-    byStatus.map(({ status, _count }) => [status, _count._all]),
-  );
+  const stageOf = new Map(statuses.map(({ id, stage }) => [id, stage]));
+  const applications = {};
+  for (const { statusId, _count } of byStatus) {
+    const stage = stageOf.get(statusId);
+    applications[stage] = (applications[stage] ?? 0) + _count._all;
+  }
   return { services, countries, states, enquiries, applications };
 }
 
@@ -510,44 +535,112 @@ export async function findActiveCategories() {
 
 const CONTENT_ORDER = [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }];
 const PLACE_KEYS = { countryId: true, originCountryId: true, stateId: true };
+const SCOPE_KEYS = { serviceId: true, categoryId: true, ...PLACE_KEYS };
 const SECTION = { id: true, type: true, heading: true, body: true, items: true };
-const FAQ = { id: true, question: true, answer: true };
-const REVIEW = { id: true, customerName: true, rating: true, text: true };
+/** The entries of RESOURCES with hasScope, and what customers may know about them. */
+const RECORDS = {
+  faqs: {
+    model: 'legalizationFaq',
+    select: { id: true, question: true, answer: true, answerHtml: true },
+  },
+  steps: {
+    model: 'legalizationProcessStep',
+    select: {
+      id: true,
+      stepNumber: true,
+      title: true,
+      description: true,
+      icon: true,
+      image: true,
+      duration: true,
+    },
+  },
+  documents: {
+    model: 'legalizationDocument',
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      isRequired: true,
+      acceptedFormats: true,
+      sampleFile: true,
+    },
+  },
+};
+const KEPT = { archivedAt: null };
 
-export async function findMainContent() {
+export async function findMainSections() {
   const prisma = await getPrisma();
-  const query = (select) => ({
+  return prisma.legalizationPageSection.findMany({
     where: { ...ACTIVE, serviceId: null },
-    select,
+    select: SECTION,
     orderBy: CONTENT_ORDER,
   });
-  const [sections, faqs, reviews] = await Promise.all([
-    prisma.legalizationPageSection.findMany(query(SECTION)),
-    prisma.legalizationFaq.findMany(query(FAQ)),
-    prisma.legalizationReview.findMany(query(REVIEW)),
-  ]);
-  return { sections, faqs, reviews };
+}
+
+/**
+ * Questions, steps and documents of every level that applies: the service, its categories, the place
+ * and everything. The service picks which level to show.
+ */
+export async function findRecords({ serviceId, categoryIds, choices }, { withDrafts }) {
+  const prisma = await getPrisma();
+  const forEveryService = {
+    serviceId: null,
+    OR: [{ categoryId: null }, { categoryId: { in: categoryIds } }],
+  };
+  const where = {
+    ...(withDrafts ? KEPT : ACTIVE),
+    AND: [
+      forPlace(choices),
+      serviceId ? { OR: [{ serviceId }, forEveryService] } : forEveryService,
+    ],
+  };
+  const lists = await Promise.all(
+    Object.values(RECORDS).map(({ model, select }) =>
+      prisma[model].findMany({
+        where,
+        select: { ...select, ...SCOPE_KEYS },
+        orderBy: CONTENT_ORDER,
+      }),
+    ),
+  );
+  return Object.fromEntries(Object.keys(RECORDS).map((kind, index) => [kind, lists[index]]));
+}
+
+export async function findCategoryParents() {
+  const prisma = await getPrisma();
+  return prisma.legalizationCategory.findMany({ select: { id: true, parentId: true } });
+}
+
+/** Only approved reviews. withDrafts: also those that wait for approval. */
+export async function findReviews(where, { withDrafts }) {
+  const prisma = await getPrisma();
+  return prisma.legalizationReview.findMany({
+    where: {
+      ...where,
+      ...(withDrafts
+        ? { ...KEPT, status: { not: 'REJECTED' } }
+        : { ...ACTIVE, status: 'APPROVED' }),
+    },
+    include: { service: NAME, country: NAME },
+    orderBy: [{ sortOrder: 'asc' }, { reviewDate: 'desc' }, { id: 'asc' }],
+    take: 100,
+  });
 }
 
 /** Content of every level that applies to the choices. The service picks which level to show. */
 export async function findServiceContent(serviceId, choices) {
   const prisma = await getPrisma();
   const where = { ...ACTIVE, serviceId, ...forPlace(choices) };
-  const query = (select) => ({
-    where,
-    select: { ...select, ...PLACE_KEYS },
-    orderBy: CONTENT_ORDER,
-  });
-  const [heroes, documents, sections, faqs, reviews] = await Promise.all([
+  const [heroes, sections] = await Promise.all([
     prisma.legalizationHero.findMany({ where }),
-    prisma.legalizationDocument.findMany(
-      query({ id: true, name: true, description: true, isRequired: true }),
-    ),
-    prisma.legalizationPageSection.findMany(query(SECTION)),
-    prisma.legalizationFaq.findMany(query(FAQ)),
-    prisma.legalizationReview.findMany(query(REVIEW)),
+    prisma.legalizationPageSection.findMany({
+      where,
+      select: { ...SECTION, ...PLACE_KEYS },
+      orderBy: CONTENT_ORDER,
+    }),
   ]);
-  return { heroes, documents, sections, faqs, reviews };
+  return { heroes, sections };
 }
 
 export async function findServiceSeo(serviceId, choices) {

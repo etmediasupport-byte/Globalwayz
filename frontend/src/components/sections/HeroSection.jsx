@@ -51,7 +51,7 @@ export function HeroSection({ section, data, id, isMain }) {
     >
       <div
         className={`mx-auto grid max-w-6xl items-start gap-x-14 gap-y-10 px-5 py-10 sm:py-16 ${
-          calculator ? 'lg:grid-cols-[1.45fr_1fr]' : first ? 'lg:grid-cols-2' : ''
+          calculator ? 'lg:grid-cols-[1.45fr_1fr] lg:grid-rows-[auto_1fr]' : first ? 'lg:grid-cols-2' : ''
         }`}
       >
         <div className="min-w-0">

@@ -5,6 +5,8 @@ export const PATHS = Object.freeze({
   ISSUED_IN: '/issued-in',
   APPLY: '/apply',
   CONTACT: '/contact',
+  REVIEW: '/review',
+  TRACK: '/track',
   LOGIN: '/login',
   REGISTER: '/register',
   ADMIN: '/admin',

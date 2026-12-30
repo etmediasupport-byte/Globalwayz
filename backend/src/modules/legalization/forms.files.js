@@ -52,8 +52,11 @@ const cleanName = (name) =>
     .trim()
     .slice(-200) || 'file';
 
-/** field: from the version of the form. owner: { enquiryId } or { applicationId }. */
-export async function saveFile(file, field, owner) {
+/**
+ * field: from the version of the form. owner: { enquiryId } or { applicationId }. extra: more to save
+ * with the file.
+ */
+export async function saveFile(file, field, owner, extra) {
   if (!file) throw new AppError(400, 'NO_FILE', 'Choose a file');
   const type = detectFileType(file.buffer);
   if (!field.fileTypes.includes(type)) {
@@ -76,6 +79,7 @@ export async function saveFile(file, field, owner) {
   try {
     const saved = await repository.createFile({
       ...owner,
+      ...extra,
       fieldId: field.id,
       name: cleanName(file.originalname),
       storedName,

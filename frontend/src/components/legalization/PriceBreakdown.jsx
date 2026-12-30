@@ -1,11 +1,5 @@
 import { formatMoney } from '../../utils/money.js';
-import { formatCount } from '../../utils/pricing.js';
-
-const QUANTITIES = {
-  DOCUMENT: (count) => (count === 1 ? '' : ` for ${formatCount(count)}`),
-  PAGE: (count) => ` for ${count} ${count === 1 ? 'page' : 'pages'}`,
-  APPLICATION: () => '',
-};
+import { lineText } from '../../utils/pricing.js';
 
 /** A price worked out by the server, with everything it is made of. */
 export function PriceBreakdown({ quote }) {
@@ -14,7 +8,7 @@ export function PriceBreakdown({ quote }) {
   const rows = [
     ...lines
       .filter(({ amount }) => Number(amount))
-      .map(({ name, per, quantity, amount }) => [name + QUANTITIES[per](quantity), money(amount)]),
+      .map((line) => [lineText(line), money(line.amount)]),
     ...(discounts.length + taxes.length > 0 ? [['Subtotal', money(subtotal), true]] : []),
     ...discounts.map(({ name, amount }) => [name, `−${money(amount)}`]),
     ...taxes.map(({ name, rate, amount }) => [`${name} (${rate}%)`, money(amount)]),

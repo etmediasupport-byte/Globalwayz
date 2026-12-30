@@ -4,11 +4,13 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LEGALIZATION_PAGES } from '../../../constants/legalizationPages.js';
 import * as service from '../../../services/legalizationService.js';
+import * as casesService from '../../../services/casesService.js';
 import * as cmsService from '../../../services/cmsService.js';
 import LegalizationAdminPage from './LegalizationAdminPage.jsx';
 
 vi.mock('../../../services/legalizationService.js');
 vi.mock('../../../services/cmsService.js');
+vi.mock('../../../services/casesService.js');
 
 const CATEGORY = {
   id: 'c1',
@@ -33,6 +35,7 @@ beforeEach(() => {
     this.open = false;
   };
   service.listItems.mockResolvedValue(page(CATEGORY));
+  casesService.listCases.mockResolvedValue(page());
   cmsService.listPages.mockResolvedValue(page());
   service.getStatistics.mockResolvedValue({});
   service.getEmailStatus.mockResolvedValue(false);
@@ -47,6 +50,8 @@ beforeEach(() => {
     },
   ]);
   service.getReferences.mockResolvedValue({
+    statuses: [],
+    staff: [],
     services: [
       { id: 's1', name: 'Apostille' },
       { id: 's2', name: 'Attestation' },
@@ -238,39 +243,6 @@ it('asks for the fields of the chosen service when adding an application', async
   );
 });
 
-it('adds an update to a tracked application', async () => {
-  service.getApplication.mockResolvedValue({
-    id: 'a1',
-    reference: 'GWL-000001',
-    customerName: 'Asha',
-    service: { name: 'Apostille' },
-    answers: [],
-    total: null,
-    status: 'PENDING',
-    archivedAt: null,
-    createdAt: '2026-12-28T10:00:00Z',
-    events: [
-      {
-        id: 'e1',
-        status: 'PENDING',
-        note: 'Application created',
-        createdAt: '2026-12-28T10:00:00Z',
-        createdBy: null,
-      },
-    ],
-  });
-  open('tracking?application=a1');
-  expect(await screen.findByText('Application created')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'COMPLETED' } });
-  await click('Save');
-  await waitFor(() =>
-    expect(service.addApplicationEvent).toHaveBeenCalledWith('a1', {
-      status: 'COMPLETED',
-      note: '',
-    }),
-  );
-});
-
 it('says when emails cannot be sent', async () => {
   service.listItems.mockResolvedValue(page());
   open('notifications');
@@ -367,7 +339,7 @@ it('says why a combination is hidden, and duplicates it with its content', async
 it('changes the content of one level of a combination', async () => {
   const none = { countryId: null, originCountryId: null, stateId: null };
   const kinds = ['heroes', 'prices', 'processing-times', 'documents', 'fields', 'sections', 'steps'];
-  const counts = Object.fromEntries([...kinds, 'faqs', 'reviews', 'seo'].map((kind) => [kind, []]));
+  const counts = Object.fromEntries([...kinds, 'faqs', 'seo'].map((kind) => [kind, []]));
   service.getReferences.mockResolvedValue(PLACES);
   service.getItem.mockResolvedValue(MAPPING);
   service.listItems.mockResolvedValue(page());
@@ -406,8 +378,8 @@ it('changes the content of one level of a combination', async () => {
   );
   await click('Add question');
   expect(screen.queryByLabelText('Issuing state')).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Where this is shown' })).toBeNull();
   type('Question', 'Q');
-  type('Answer', 'A');
   await click('Save');
   await waitFor(() =>
     expect(service.saveItem).toHaveBeenCalledWith(
@@ -416,6 +388,116 @@ it('changes the content of one level of a combination', async () => {
       expect.objectContaining({ question: 'Q', serviceId: 's1', countryId: null, stateId: 'kl' }),
     ),
   );
+});
+
+const FAQ = {
+  id: 'q1',
+  question: 'How long?',
+  answer: 'A week.\nOr two.',
+  answerHtml: null,
+  answerDocument: null,
+  serviceId: null,
+  service: null,
+  categoryId: 'c1',
+  category: { name: 'Personal' },
+  isActive: true,
+  archivedAt: null,
+  updatedAt: '2026-12-28T10:00:00Z',
+};
+
+it('edits a question, also one from before the text editor', async () => {
+  service.listItems.mockResolvedValue(page(FAQ));
+  open('faqs');
+  expect(await screen.findByText('Category: Personal')).toBeTruthy();
+  await click('Edit How long?');
+  const editor = await screen.findByRole('textbox', { name: 'Answer' });
+  expect(editor.textContent).toBe('A week.Or two.');
+  await click('Save');
+  await waitFor(() => expect(service.saveItem).toHaveBeenCalled());
+  const [, , values] = service.saveItem.mock.calls[0];
+  expect(values).toMatchObject({ categoryId: 'c1', serviceId: '' });
+  expect(values.answerDocument.content).toHaveLength(2);
+});
+
+it('copies ticked questions to services, and previews a page', async () => {
+  service.listItems.mockResolvedValue(page(FAQ));
+  service.copyItems.mockResolvedValue(2);
+  service.previewItems.mockResolvedValue([]);
+  open('faqs');
+  fireEvent.click(await screen.findByRole('checkbox', { name: /How long/ }));
+  await click('Copy to…');
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByLabelText('Service category')).toBeTruthy();
+  fireEvent.click(dialog.getByLabelText('Apostille'));
+  fireEvent.click(dialog.getByLabelText('Attestation'));
+  expect(dialog.queryByLabelText('Service category')).toBeNull();
+  await click('Copy');
+  await waitFor(() =>
+    expect(service.copyItems).toHaveBeenCalledWith(
+      'faqs',
+      ['q1'],
+      expect.objectContaining({ serviceIds: ['s1', 's2'], countryId: '' }),
+    ),
+  );
+
+  await click('Preview');
+  expect(await screen.findByText(/customers do not see this section/)).toBeTruthy();
+  service.previewItems.mockResolvedValue([FAQ]);
+  type('Service', 's1');
+  expect(await within(screen.getByRole('dialog')).findByText('How long?')).toBeTruthy();
+  expect(service.previewItems).toHaveBeenLastCalledWith(
+    'faqs',
+    { serviceId: 's1', withDrafts: false },
+    expect.anything(),
+  );
+});
+
+const REVIEW = {
+  id: 'r1',
+  customerName: 'Asha',
+  rating: 4,
+  text: 'Quick',
+  reviewDate: '2026-05-04',
+  image: null,
+  applicationId: null,
+  sourceName: 'Google',
+  permissionNote: 'By email',
+  isSourceChecked: false,
+  serviceId: 's1',
+  service: { name: 'Apostille' },
+  country: null,
+  status: 'PENDING',
+  isActive: false,
+  archivedAt: null,
+  updatedAt: '2026-12-28T10:00:00Z',
+};
+
+it('approves reviews, and says when some of them are not complete', async () => {
+  service.listItems.mockResolvedValue(page(REVIEW));
+  service.changeItems.mockResolvedValue(0);
+  open('reviews');
+  expect(await screen.findByText('Google, not checked')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Activate|Duplicate/ })).toBeNull();
+  await click('Approve the review by Asha');
+  await waitFor(() =>
+    expect(service.setItemApproval).toHaveBeenCalledWith('reviews', 'r1', 'APPROVED'),
+  );
+  fireEvent.click(screen.getByRole('checkbox', { name: /Asha/ }));
+  await click('Approve');
+  await waitFor(() => expect(service.changeItems).toHaveBeenCalledWith('reviews', ['r1'], 'approve'));
+});
+
+it('does not let anyone change what a customer wrote', async () => {
+  service.listItems.mockResolvedValue(page({ ...REVIEW, applicationId: 'a1', sourceName: null }));
+  open('reviews');
+  expect(await screen.findByText('Verified customer')).toBeTruthy();
+  await click('Edit the review by Asha');
+  const dialog = within(screen.getByRole('dialog'));
+  for (const label of ['Review', 'Rating', 'Customer display name', 'Service']) {
+    expect(dialog.getByLabelText(label).disabled).toBe(true);
+  }
+  expect(dialog.queryByLabelText('Source')).toBeNull();
+  expect(dialog.getByLabelText(/Position/).disabled).toBe(false);
 });
 
 it('adds a pricing rule with charges, and shows why it was refused', async () => {

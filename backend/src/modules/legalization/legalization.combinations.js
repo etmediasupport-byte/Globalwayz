@@ -121,6 +121,42 @@ export async function copyContent(resource, source, target) {
   return repository.createRows([{ resource, rows }]);
 }
 
+/** Copies single items to other services or places, as drafts. Resolves to how many were added. */
+export async function copyItems(resource, { ids, serviceIds, categoryId, ...place }) {
+  if (!resource.hasScope) throw notFound();
+  const { countryId, originCountryId, stateId } = await completeOrigin(place);
+  const rows = await repository.findRows(resource, { id: { in: ids }, archivedAt: null });
+  const targets =
+    serviceIds.length > 0
+      ? [...new Set(serviceIds)].map((serviceId) => ({ serviceId, categoryId: null }))
+      : [{ serviceId: null, categoryId }];
+  if (rows.length * targets.length > MAX_COMBINATIONS) {
+    throw new AppError(422, 'TOO_MANY', 'Choose fewer services');
+  }
+  const copies = await Promise.all(
+    targets.flatMap((target) =>
+      rows.map((row) =>
+        toData(
+          resource,
+          {
+            ...row,
+            ...target,
+            countryId,
+            originCountryId,
+            stateId,
+            isActive: false,
+            id: undefined,
+            createdAt: undefined,
+            updatedAt: undefined,
+          },
+          true,
+        ),
+      ),
+    ),
+  );
+  return repository.createRows([{ resource, rows: copies }]);
+}
+
 /** Adds a combination like another one, with a copy of the content made for exactly that one. */
 export async function duplicateMapping(id, input) {
   const source = await repository.findItem(RESOURCES.mappings, id);

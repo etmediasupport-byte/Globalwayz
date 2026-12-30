@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { completeHref, isSafeHref } from '../../utils/pageHtml.js';
 import { CONTROL } from '../forms/controlStyles.js';
 import { Modal } from '../modals/Modal.jsx';
@@ -16,6 +17,8 @@ export function LinkDialog({ editor, onClose }) {
 
   const save = (event) => {
     event.preventDefault();
+    // The editor can be part of another form.
+    event.stopPropagation();
     const address = completeHref(href);
     if (!isSafeHref(address)) {
       setProblem('Enter a web address, an email address, or a page of this website such as /legalization');
@@ -33,7 +36,8 @@ export function LinkDialog({ editor, onClose }) {
     onClose();
   };
 
-  return (
+  // Outside of the page, because a form cannot be inside another one.
+  return createPortal(
     <Modal title={current.href ? 'Change link' : 'Add link'} onClose={onClose}>
       <form onSubmit={save} noValidate className="space-y-5">
         {!isText && (
@@ -95,6 +99,7 @@ export function LinkDialog({ editor, onClose }) {
           <Button type="submit">Save link</Button>
         </div>
       </form>
-    </Modal>
+    </Modal>,
+    document.body,
   );
 }

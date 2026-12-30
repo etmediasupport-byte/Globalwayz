@@ -5,6 +5,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { ROLES } from '../constants/roles.js';
 import { getAdminOverview } from '../services/analyticsService.js';
 import { getSiteMenu } from '../services/navigationService.js';
+import { listCases } from '../services/casesService.js';
+import { listOwn } from '../services/trackingService.js';
 import * as legalizationService from '../services/legalizationService.js';
 import { AuthContext } from '../context/authContext.js';
 import { routes } from './routes.jsx';
@@ -12,6 +14,8 @@ import { routes } from './routes.jsx';
 vi.mock('../services/analyticsService.js', () => ({ getAdminOverview: vi.fn() }));
 vi.mock('../services/legalizationService.js');
 vi.mock('../services/navigationService.js');
+vi.mock('../services/casesService.js');
+vi.mock('../services/trackingService.js');
 
 const EMPTY_OVERVIEW = {
   accounts: { SUPER_ADMIN: 1, STAFF: 0, TRAVEL_PARTNER: 0, CUSTOMER: 0 },
@@ -35,7 +39,7 @@ configure({ asyncUtilTimeout: 4000 });
 // jsdom does not implement scrolling.
 beforeAll(() => vi.stubGlobal('scrollTo', vi.fn()));
 
-const NO_CONTENT = { categories: [], sections: [], faqs: [], reviews: [], meta: null };
+const NO_CONTENT = { categories: [], sections: [], steps: [], faqs: [], reviews: [], meta: null };
 const DEGREE = {
   id: 's1',
   slug: 'degree-certificate',
@@ -94,7 +98,7 @@ const SERVICE_PAGE = {
 function renderAt(path, role, auth) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <AuthContext value={{ user: role ? { role } : null, isLoading: false, ...auth }}>
         <RouterProvider router={router} />
       </AuthContext>
@@ -107,13 +111,16 @@ const heading = (name) => screen.findByRole('heading', { name });
 const DASHBOARDS = [
   ['/admin', ROLES.SUPER_ADMIN, 'Super Admin Dashboard'],
   ['/partner', ROLES.TRAVEL_PARTNER, 'Travel Partner Dashboard'],
-  ['/customer', ROLES.CUSTOMER, 'Customer Dashboard'],
-  ['/staff', ROLES.STAFF, 'Staff Dashboard'],
+  ['/customer', ROLES.CUSTOMER, 'Your quotations and applications'],
+  ['/staff', ROLES.STAFF, 'Your work'],
 ];
 
 beforeEach(() => {
   getSiteMenu.mockResolvedValue([]);
   getAdminOverview.mockResolvedValue(EMPTY_OVERVIEW);
+  listCases.mockResolvedValue({ items: [], total: 0, page: 1, pageCount: 1 });
+  listOwn.mockResolvedValue({ emails: [], items: [] });
+  legalizationService.getReferences.mockResolvedValue({});
   legalizationService.getLegalizationOverview.mockResolvedValue({
     services: [],
     ...NO_CONTENT,
@@ -128,8 +135,9 @@ afterEach(cleanup);
 
 describe('routes', () => {
   it.each([
-    ['/login', 'Login'],
-    ['/register', 'Registration'],
+    ['/login', 'Log in'],
+    ['/register', 'Your account'],
+    ['/track', 'Track your application'],
     ['/unauthorized', 'Access denied'],
     ['/contact', 'Contact us'],
     ['/does-not-exist', 'Page not found'],
@@ -156,7 +164,31 @@ describe('routes', () => {
 
   it.each(DASHBOARDS.slice(1))('%s redirects signed-out visitors to login', async (path) => {
     renderAt(path);
-    expect(await heading('Login')).toBeTruthy();
+    expect(await heading('Log in')).toBeTruthy();
+  });
+
+  it('returns to the page that asked for the sign-in, but only if the role may open it', async () => {
+    const open = (role) => {
+      const router = createMemoryRouter(routes, {
+        initialEntries: [{ pathname: '/login', state: { from: { pathname: '/staff', search: '?x=1' } } }],
+      });
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <AuthContext value={{ user: { role }, isLoading: false }}>
+            <RouterProvider router={router} />
+          </AuthContext>
+        </QueryClientProvider>,
+      );
+      return router;
+    };
+    const staff = open(ROLES.STAFF);
+    expect(await heading('Your work')).toBeTruthy();
+    expect(staff.state.location.search).toBe('?x=1');
+    cleanup();
+
+    const customer = open(ROLES.CUSTOMER);
+    expect(await heading('Your quotations and applications')).toBeTruthy();
+    expect(customer.state.location.pathname).toBe('/customer');
   });
 
   it('/admin shows its own sign-in form and reports a failed attempt', async () => {
@@ -228,11 +260,15 @@ describe('routes', () => {
   it('shows the managed content of a service and sends questions', async () => {
     legalizationService.getLegalizationService.mockResolvedValue({
       ...SERVICE_PAGE,
-      reviews: [{ id: 'r', customerName: 'Asha', rating: 4, text: 'Helpful' }],
-      fields: [{ id: 'f1', label: 'Passport copy', helpText: null, isRequired: true }],
+      reviews: [{ id: 'r', customerName: 'Asha', rating: 4, text: 'Helpful', reviewDate: '2026-05-04' }],
+      fields: [
+        { id: 'f1', type: 'DOCUMENT', label: 'Passport copy', helpText: null, isRequired: true },
+        { id: 'f2', type: 'TEXT', label: 'Nickname', helpText: null, isRequired: true },
+      ],
     });
     renderAt('/legalization/degree-certificate');
     expect(await screen.findByText('Passport copy')).toBeTruthy();
+    expect(screen.queryByText('Nickname')).toBeNull();
     expect(screen.getByLabelText('4 out of 5')).toBeTruthy();
     expect(heading('Get Instant Quote and Timeline')).toBeTruthy();
 
@@ -304,8 +340,10 @@ describe('routes', () => {
       slug,
       isoCode: 'AE',
       country: { name: 'India' },
-      state: { name: 'Kerala', slug: 'kerala' },
+      state: kind === 'cities' ? { name: 'Kerala', slug: 'kerala', country: { name: 'India' } } : null,
       faqs: [],
+      steps: [],
+      documents: [],
       reviews: [],
       services: [DEGREE],
       meta: { title: 'T' },
@@ -323,7 +361,9 @@ describe('routes', () => {
     expect(screen.getByRole('link', { name: /Degree Certificate/ })).toBeTruthy();
     const trail = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
     expect(trail.getByText('The place').getAttribute('aria-current')).toBe('page');
-    expect(trail.queryAllByRole('link', { name: 'Kerala' })).toHaveLength(kind === 'cities' ? 1 : 0);
+    expect(trail.queryAllByRole('link', { name: 'Kerala' })).toHaveLength(
+      kind === 'cities' ? 1 : 0,
+    );
   });
 
   it.each([

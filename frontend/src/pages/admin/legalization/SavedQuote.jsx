@@ -29,7 +29,7 @@ function RuleSnapshot({ rule }) {
 /** The price saved with an application or a request for a quote. */
 export function SavedQuote({ quote, snapshot }) {
   return (
-    <div className="mt-5 rounded-lg bg-mist p-5">
+    <div className="rounded-lg bg-mist p-5">
       {quote?.total ? (
         <PriceBreakdown quote={quote} />
       ) : (
@@ -40,7 +40,10 @@ export function SavedQuote({ quote, snapshot }) {
       )}
       {snapshot && (
         <div className="mt-4 border-t border-line pt-3 text-sm">
-          <p className="text-muted">Worked out on {formatDateTime(snapshot.calculatedAt)}</p>
+          <p className="text-muted">
+            {snapshot.isRevised ? 'Set by your team' : 'Worked out'} on{' '}
+            {formatDateTime(snapshot.calculatedAt)}
+          </p>
           {snapshot.rule && <RuleSnapshot rule={snapshot.rule} />}
         </div>
       )}

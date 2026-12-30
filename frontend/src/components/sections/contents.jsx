@@ -13,25 +13,21 @@ import { LightBox, SectionButtons } from './SectionParts.jsx';
 
 /** The inside of each section. content: what registry.js read for it. */
 
-/** Texts, lists and steps. A single one is named by the title of the section. */
-export function Groups({ content: { groups, hasOneTitle } }) {
+/** Texts and lists with a heading of their own. */
+function Groups({ groups }) {
   return (
     <div className="max-w-3xl space-y-10">
-      {groups.map(({ id, heading, body, items, isNumbered }) => (
+      {groups.map(({ id, heading, body, items }) => (
         <div key={id}>
-          {heading && !hasOneTitle && <h3 className="text-2xl font-bold break-words">{heading}</h3>}
+          {heading && <h3 className="text-2xl font-bold break-words">{heading}</h3>}
           {body && (
             <p className="mt-3 mb-6 text-lg leading-relaxed break-words whitespace-pre-line text-muted">
               {body}
             </p>
           )}
           {items.length > 0 && (
-            <div className={heading && !hasOneTitle ? 'mt-5' : ''}>
-              <PointList
-                items={items}
-                isNumbered={isNumbered}
-                titleAs={heading && !hasOneTitle ? 'h4' : 'h3'}
-              />
+            <div className={heading ? 'mt-5' : ''}>
+              <PointList items={items} titleAs={heading ? 'h4' : 'h3'} />
             </div>
           )}
         </div>
@@ -44,21 +40,21 @@ export function Overview({ content }) {
   return (
     <div className="space-y-10">
       {content.html && <RichContent html={content.html} className="max-w-3xl" />}
-      {content.groups.length > 0 && <Groups content={content} />}
+      {content.groups.length > 0 && <Groups groups={content.groups} />}
     </div>
   );
 }
 
 export const Text = ({ content: { html } }) => <RichContent html={html} className="max-w-3xl" />;
 
-export function Documents({ content: { items, questions } }) {
+export function Documents({ content: { items, uploads } }) {
   return (
     <div className="space-y-10">
       {items.length > 0 && <Checklist items={items} />}
-      {questions.length > 0 && (
+      {uploads.length > 0 && (
         <div>
-          {items.length > 0 && <h3 className="mb-4 text-xl font-bold">What we will ask you</h3>}
-          <Checklist items={questions} />
+          {items.length > 0 && <h3 className="mb-4 text-xl font-bold">To upload when you apply</h3>}
+          <Checklist items={uploads} />
         </div>
       )}
     </div>

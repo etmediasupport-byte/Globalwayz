@@ -1,5 +1,7 @@
-import { Check, Clock, FileText, Plus, Star } from 'lucide-react';
+import { BadgeCheck, Check, Clock, FileText, Plus, Star } from 'lucide-react';
+import { formatDate } from '../../utils/dates.js';
 import { imageUrl } from '../../utils/images.js';
+import { RichContent } from '../common/RichContent.jsx';
 import { ServiceIcon } from '../legalization/ServiceIcon.jsx';
 import { CARD } from './cardStyles.js';
 
@@ -23,7 +25,7 @@ const Tile = ({ className = '', ...props }) => (
   />
 );
 
-/** Points with a tick or an icon, or numbered steps joined by a line. */
+/** Points with a tick or an icon, or numbered steps joined by a line. A step can have its own number. */
 export function PointList({ items, isNumbered = false, titleAs: Title = 'h3' }) {
   const List = isNumbered ? 'ol' : 'ul';
   return (
@@ -42,7 +44,7 @@ export function PointList({ items, isNumbered = false, titleAs: Title = 'h3' }) 
               isNumbered ? 'size-10 bg-primary text-background' : 'on-light size-9 bg-teal text-primary'
             }`}
           >
-            {isNumbered && index + 1}
+            {isNumbered && (item.number ?? index + 1)}
             {!isNumbered &&
               (item.icon ? (
                 <ServiceIcon name={item.icon} className="size-5" />
@@ -113,7 +115,7 @@ export function PointGrid({ items, isNumbered = false }) {
   );
 }
 
-/** items may have isRequired. Only optional ones are marked. */
+/** items may have isRequired, formats and a sample. Only optional ones are marked. */
 export function Checklist({ items }) {
   return (
     <ul className="space-y-3">
@@ -134,6 +136,20 @@ export function Checklist({ items }) {
               )}
             </p>
             <Text className="mt-0.5">{item.text}</Text>
+            {item.formats?.length > 0 && (
+              <p className="mt-1 text-sm text-muted">Accepted: {item.formats.join(', ')}</p>
+            )}
+            {item.sample && (
+              <a
+                href={imageUrl(item.sample)}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 inline-flex min-h-9 items-center font-semibold text-secondary underline underline-offset-4"
+              >
+                See a sample
+                <span className="sr-only"> of {item.title}, opens in a new tab</span>
+              </a>
+            )}
           </div>
         </li>
       ))}
@@ -163,11 +179,12 @@ export function ValueList({ items, valueName }) {
   );
 }
 
-export function FaqList({ items }) {
+/** html: formatted by the text editor. It is shown instead of text. */
+export function FaqList({ items, isOpen = false }) {
   return (
     <div className="space-y-3">
       {items.map((item, index) => (
-        <details key={keyOf(item, index)} className={`${CARD} group`}>
+        <details key={keyOf(item, index)} open={isOpen} className={`${CARD} group`}>
           <summary className="flex cursor-pointer list-none items-center justify-between gap-6 rounded-xl px-5 py-4 font-display text-lg font-bold sm:px-6 [&::-webkit-details-marker]:hidden">
             {item.title}
             <Plus
@@ -175,18 +192,43 @@ export function FaqList({ items }) {
               className="shrink-0 text-secondary transition-transform group-open:rotate-45"
             />
           </summary>
-          <Text className="px-5 pb-5 sm:px-6">{item.text}</Text>
+          {item.html ? (
+            <RichContent html={item.html} className="px-5 pb-5 sm:px-6" />
+          ) : (
+            <Text className="px-5 pb-5 sm:px-6">{item.text}</Text>
+          )}
         </details>
       ))}
     </div>
   );
 }
 
+/** What is known about where a review comes from. Only customers of ours are called verified. */
+function ReviewSource({ isVerified, sourceName, sourceUrl }) {
+  if (isVerified) {
+    return (
+      <span className="inline-flex items-center gap-1.5 font-semibold text-secondary">
+        <BadgeCheck aria-hidden="true" className="size-4 shrink-0" />
+        Verified customer
+      </span>
+    );
+  }
+  if (!sourceName) return null;
+  return sourceUrl ? (
+    <a href={sourceUrl} target="_blank" rel="noreferrer nofollow" className="underline">
+      From {sourceName}
+    </a>
+  ) : (
+    `From ${sourceName}`
+  );
+}
+
+/** items: [{ title, rating, text, image?, reviewDate, about?, isVerified, sourceName, sourceUrl }] */
 export function ReviewList({ items, className = 'space-y-5' }) {
   return (
     <ul className={className}>
-      {items.map(({ rating, title, text, id }, index) => (
-        <li key={id ?? index} className={`${CARD} flex flex-col p-6`}>
+      {items.map(({ id, title, rating, text, image, reviewDate, about, ...source }) => (
+        <li key={id} className={`${CARD} flex flex-col p-6`}>
           <p role="img" aria-label={`${rating} out of 5`} className="flex gap-1">
             {[1, 2, 3, 4, 5].map((star) => (
               <Star
@@ -196,19 +238,31 @@ export function ReviewList({ items, className = 'space-y-5' }) {
               />
             ))}
           </p>
-          {text && (
-            <blockquote className="mt-4 text-lg leading-relaxed break-words whitespace-pre-line">
-              {text}
-            </blockquote>
-          )}
-          {title && (
-            <p className="mt-auto flex items-center gap-3 pt-5 font-semibold">
+          <blockquote className="mt-4 mb-5 text-lg leading-relaxed break-words whitespace-pre-line">
+            {text}
+          </blockquote>
+          <div className="mt-auto flex items-center gap-3">
+            {image ? (
+              <img
+                src={imageUrl(image)}
+                alt=""
+                loading="lazy"
+                className="size-11 shrink-0 rounded-full object-cover"
+              />
+            ) : (
               <Tile className="rounded-full font-display font-bold">
                 {[...title.trim()][0]?.toUpperCase()}
               </Tile>
-              <span className="min-w-0 break-words">{title}</span>
-            </p>
-          )}
+            )}
+            <div className="min-w-0 break-words">
+              <p className="font-semibold">{title}</p>
+              {about && <p className="text-sm text-muted">{about}</p>}
+              <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted">
+                <time dateTime={reviewDate}>{formatDate(reviewDate)}</time>
+                <ReviewSource {...source} />
+              </p>
+            </div>
+          </div>
         </li>
       ))}
     </ul>

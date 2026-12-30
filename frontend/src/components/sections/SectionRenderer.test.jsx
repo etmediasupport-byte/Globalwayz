@@ -40,6 +40,7 @@ const SERVICE = {
   children: [],
   combinations: [],
   sections: [],
+  steps: [],
   documents: [],
   fields: [],
   faqs: [],
@@ -59,6 +60,8 @@ const DESTINATION = {
   name: 'UAE',
   isoCode: 'AE',
   requirements: 'Embassy stamp',
+  steps: [{ id: 'n', stepNumber: 4, title: 'Embassy visit', description: null }],
+  documents: [],
   faqs: [],
   reviews: [],
   services: [
@@ -164,7 +167,7 @@ it('links to related services', () => {
       related: [{ id: 'm', name: 'Marksheet', slug: 'marksheet/uae', type: 'APOSTILLE' }],
     }),
   );
-  expect(screen.getByRole('heading', { name: 'Related services' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Similar services' })).toBeTruthy();
   expect(screen.getByRole('link', { name: /Marksheet/ }).getAttribute('href')).toBe(
     '/legalization/marksheet/uae',
   );
@@ -178,10 +181,19 @@ it('keeps a title for the page when there is no hero', () => {
 it('fills sections with managed records first, and then their own entries', () => {
   const data = servicePageData({
     ...SERVICE,
-    faqs: [{ id: 'f', question: 'Managed?', answer: 'Yes' }],
-    documents: [{ id: 'd', name: 'Degree copy', description: null, isRequired: false }],
-    sections: [
-      { id: 'x', type: 'STEPS', heading: 'Our steps', body: null, items: [{ title: 'Send it', text: '' }] },
+    faqs: [{ id: 'f', question: 'Managed?', answer: 'Yes', answerHtml: '<p><b>Yes</b></p>' }],
+    documents: [
+      {
+        id: 'd',
+        name: 'Degree copy',
+        description: null,
+        isRequired: false,
+        acceptedFormats: ['PDF', 'JPG'],
+        sampleFile: 'x.pdf',
+      },
+    ],
+    steps: [
+      { id: 'x', stepNumber: null, title: 'Send it', description: 'By post', duration: '1 day' },
     ],
     quote: {
       isOffered: true,
@@ -212,12 +224,46 @@ it('fills sections with managed records first, and then their own entries', () =
   expect(questions('faqs')).toEqual(['Managed?', 'Own?']);
   expect(questions('faqs-2')).toEqual(['Own?']);
   expect(screen.getByText('(optional)')).toBeTruthy();
-  // The heading of a single managed list becomes the title of the section.
-  expect(screen.getByRole('heading', { level: 2, name: 'Our steps' })).toBeTruthy();
+  expect(container.querySelector('#faqs .rich-content').innerHTML).toBe('<p><b>Yes</b></p>');
+  expect(screen.getByText('Accepted: PDF, JPG')).toBeTruthy();
+  expect(screen.getByRole('link', { name: /See a sample/ }).getAttribute('href')).toMatch(/x\.pdf$/);
+  expect(screen.getByRole('heading', { level: 3, name: 'Send it' })).toBeTruthy();
+  expect(screen.getByText('1 day')).toBeTruthy();
   expect(screen.getByText('2 to 3 days')).toBeTruthy();
   expect(screen.getByText('₹2,200 in total for 1 document')).toBeTruthy();
   expect(screen.getAllByText('₹1,500')).toHaveLength(2);
   expect(screen.getByText('Free')).toBeTruthy();
+});
+
+it('shows the steps of a place with their own numbers', () => {
+  show([{ type: 'steps' }], placePageData(DESTINATION));
+  expect(screen.getByRole('heading', { name: 'Embassy visit' }).closest('li').textContent).toMatch(/^4/);
+});
+
+it('says where reviews come from, and calls only customers verified', () => {
+  const review = { rating: 5, text: 'Good', image: null, reviewDate: '2026-05-04', about: '' };
+  const data = servicePageData({
+    ...SERVICE,
+    reviews: [
+      { ...review, id: '1', customerName: 'Asha', isVerified: true, about: 'Degree, UAE' },
+      { ...review, id: '2', customerName: 'Ravi', sourceName: 'Google', sourceUrl: 'https://g.example/' },
+      { ...review, id: '3', customerName: 'Meena' },
+    ],
+  });
+  // Typed into the page before reviews were managed.
+  const items = [{ id: 'old', title: 'Nobody', rating: 5, text: 'Made up' }];
+  show([{ type: 'reviews', items }], data);
+  const [asha, ravi, meena] = screen.getAllByRole('listitem').map((item) => item.textContent);
+  expect(asha).toContain('Verified customer');
+  expect(asha).toContain('Degree, UAE');
+  expect(ravi + meena).not.toContain('Verified');
+  expect(screen.getByRole('link', { name: 'From Google' }).getAttribute('rel')).toContain('nofollow');
+  expect(screen.queryByText('Made up')).toBeNull();
+});
+
+it('leaves out records without published content', () => {
+  const container = show(['faqs', 'steps', 'documents', 'reviews'].map((type) => ({ type })));
+  expect(container.querySelector('section')).toBeNull();
 });
 
 it('opens links of buttons in the right way', () => {

@@ -2,6 +2,8 @@ import {
   Archive,
   ArrowUpDown,
   ArchiveRestore,
+  CircleCheck,
+  CircleX,
   CopyPlus,
   Eye,
   FileText,
@@ -33,8 +35,13 @@ import { imageUrl } from '../../../utils/images.js';
 import { formatDateTime } from '../../../utils/dates.js';
 import { pageEditorPath } from '../../../utils/pageTarget.js';
 import { BulkMapping } from './BulkMapping.jsx';
+import { CopyItemsDialog } from './CopyItemsDialog.jsx';
 import { copyOf } from './copyOf.js';
+import { PagePreviewDialog } from './PagePreviewDialog.jsx';
+import { RecordPreview } from './RecordPreview.jsx';
 import { ReorderDialog } from './ReorderDialog.jsx';
+import { StatusBadge } from './StatusBadge.jsx';
+import { ARCHIVED, REVIEW_STATUSES } from './statuses.js';
 import { LEGALIZATION_KEY, useChange, useReferences, useRefresh } from './useLegalization.js';
 
 const CONTENT_WORDS = { on: 'Published', off: 'Draft', turnOn: 'Publish', turnOff: 'Unpublish' };
@@ -52,6 +59,15 @@ function displayValue({ kind, name, noneLabel, toText }, value, options) {
   if (kind === 'image') {
     return value && <img src={imageUrl(value)} alt="" className="max-h-32 rounded-lg" />;
   }
+  if (kind === 'file') {
+    return (
+      value && (
+        <a href={imageUrl(value)} target="_blank" rel="noreferrer" className="underline">
+          Open the file
+        </a>
+      )
+    );
+  }
   if (kind === 'select' || kind === 'tree') return options.find(({ id }) => id === value)?.name ?? value;
   if (kind === 'checklist') {
     if (value.length === 0) return `No limit: ${noneLabel}`;
@@ -68,17 +84,30 @@ function displayValue({ kind, name, noneLabel, toText }, value, options) {
 }
 
 /** Bulk actions offered for ticked rows. */
-const bulkActions = ({ hasPublish, isContent }) => [
+const bulkActions = ({ hasPublish, hasApproval, hasScope, isContent }) => [
+  ...(hasApproval
+    ? [
+        { id: 'approve', label: 'Approve' },
+        { id: 'reject', label: 'Reject' },
+      ]
+    : [
+        { id: 'activate', label: isContent ? 'Publish' : 'Activate' },
+        { id: 'deactivate', label: isContent ? 'Unpublish' : 'Deactivate' },
+      ]),
   ...(hasPublish
     ? [
         { id: 'publish', label: 'Publish' },
         { id: 'unpublish', label: 'Unpublish' },
       ]
     : []),
-  { id: 'activate', label: isContent ? 'Publish' : 'Activate' },
-  { id: 'deactivate', label: isContent ? 'Unpublish' : 'Deactivate' },
+  ...(hasScope ? [{ id: 'copy-to', label: 'Copy to…' }] : []),
   { id: 'archive', label: 'Archive' },
 ];
+
+const bulkMessage = (ids, action) => (count) =>
+  action === 'approve' && count < ids.length
+    ? `Approved ${count} of ${ids.length}. The others need a source and a permission note first.`
+    : `Changed ${count}`;
 
 /**
  * Manages the items of one entry of LEGALIZATION_RESOURCES.
@@ -93,11 +122,18 @@ export function ResourceManager({ name, resource, scope = {} }) {
   const parentId = serviceId ?? scope.optionListId;
   const isOneLevel = 'countryId' in scope;
   const filter = parentId ? null : resource.filter;
-  const extraFilters = isOneLevel ? [] : (resource.extraFilters ?? []);
+  const extraFilters = (resource.extraFilters ?? []).filter(
+    ({ name: key, isParent }) =>
+      !(isParent && parentId) && !(isOneLevel && ['countryId', 'stateId'].includes(key)),
+  );
   const columns = resource.columns.filter(
     ({ isParent, isPlace }) => !(isParent && parentId) && !(isPlace && isOneLevel),
   );
-  const fields = resource.fields.filter((field) => !(field.name in scope));
+  const fields = resource.fields
+    // A service already belongs to its category.
+    .filter((field) => !(field.name in scope) && !(serviceId && field.name === 'categoryId'))
+    // Without the headings that have nothing left below them.
+    .filter(({ kind }, index, all) => kind !== 'heading' || (all[index + 1]?.kind ?? kind) !== kind);
   const scopeParams = {
     ...(parentId && { parentId }),
     ...(isOneLevel &&
@@ -106,7 +142,7 @@ export function ResourceManager({ name, resource, scope = {} }) {
       )),
   };
   const { isContent, isFixed, nameOf = (row) => row.name, toValues = (row) => row } = resource;
-  const { hasOrder, canRemove = () => true } = resource;
+  const { hasOrder, hasApproval, hasPreview, canRemove = () => true } = resource;
   const words = isContent ? CONTENT_WORDS : RECORD_WORDS;
 
   const navigate = useNavigate();
@@ -114,7 +150,7 @@ export function ResourceManager({ name, resource, scope = {} }) {
   const openContent = ({ id }) => navigate(`${PATHS.ADMIN}/legalization/service-mapping/${id}`);
   const references = useReferences();
   const refresh = useRefresh();
-  const [open, setOpen] = useState(null); // { mode: add | bulk | order | copy | edit | view | delete, row }
+  const [open, setOpen] = useState(null); // { mode: add | bulk | order | preview | copy-to | copy | edit | view | delete, row, ids }
   const close = () => setOpen(null);
 
   const status = useChange(({ row }) =>
@@ -122,6 +158,9 @@ export function ResourceManager({ name, resource, scope = {} }) {
   );
   const publish = useChange(({ row }) =>
     legalizationService.setItemPublished(name, row.id, !row.isPublished),
+  );
+  const approval = useChange(({ row, to }) =>
+    legalizationService.setItemApproval(name, row.id, to),
   );
   const bulk = useChange(({ ids, action }) => legalizationService.changeItems(name, ids, action));
   const archive = useChange(({ row }) =>
@@ -159,9 +198,11 @@ export function ResourceManager({ name, resource, scope = {} }) {
 
   const statusColumn = {
     label: 'Status',
-    render: ({ isActive, isPublished, archivedAt }) =>
+    render: ({ isActive, isPublished, archivedAt, status: approved }) =>
       archivedAt ? (
         <Badge tone="quiet">Archived</Badge>
+      ) : hasApproval ? (
+        <StatusBadge statuses={REVIEW_STATUSES} status={approved} />
       ) : (
         <span className="flex flex-wrap gap-1.5">
           {hasPublish && (
@@ -175,8 +216,7 @@ export function ResourceManager({ name, resource, scope = {} }) {
   };
 
   const filters = [
-    ...(filter ? [{ name: 'parentId', label: filter.label, options: optionsFor(filter) }] : []),
-    ...extraFilters.map(({ noneLabel, ...extra }) => ({
+    ...[...(filter ? [{ ...filter, name: 'parentId' }] : []), ...extraFilters].map(({ noneLabel, ...extra }) => ({
       ...extra,
       options: [
         ...(noneLabel ? [{ id: 'none', name: noneLabel }] : []),
@@ -193,9 +233,13 @@ export function ResourceManager({ name, resource, scope = {} }) {
               { id: 'draft', name: 'Draft' },
             ]
           : []),
-        { id: 'active', name: words.on },
-        { id: 'inactive', name: words.off },
-        ...(isFixed ? [] : [{ id: 'archived', name: 'Archived' }]),
+        ...(hasApproval
+          ? REVIEW_STATUSES.map((item) => ({ ...item, id: item.id.toLowerCase() }))
+          : [
+              { id: 'active', name: words.on },
+              { id: 'inactive', name: words.off },
+            ]),
+        ...(isFixed ? [] : [ARCHIVED]),
       ],
     },
   ];
@@ -229,17 +273,30 @@ export function ResourceManager({ name, resource, scope = {} }) {
             row.isPublished ? GlobeLock : Globe,
             () => publish.mutate({ row, message: row.isPublished ? 'Unpublished' : 'Published' }),
           )}
-        {button(
-          row.isActive ? words.turnOff : words.turnOn,
-          row.isActive ? ToggleRight : ToggleLeft,
-          () => status.mutate({ row, message: row.isActive ? words.off : words.on }),
-        )}
+        {hasApproval &&
+          row.status !== 'APPROVED' &&
+          button('Approve', CircleCheck, () =>
+            approval.mutate({ row, to: 'APPROVED', message: 'Approved' }),
+          )}
+        {hasApproval &&
+          row.status !== 'REJECTED' &&
+          button('Reject', CircleX, () =>
+            approval.mutate({ row, to: 'REJECTED', message: 'Rejected' }),
+          )}
+        {!hasApproval &&
+          button(
+            row.isActive ? words.turnOff : words.turnOn,
+            row.isActive ? ToggleRight : ToggleLeft,
+            () => status.mutate({ row, message: row.isActive ? words.off : words.on }),
+          )}
         {hasContentPage && button('Content of', FileText, () => openContent(row))}
         {pageTarget &&
           button('Edit the page of', NotebookPen, () => navigate(pageEditorPath(pageTarget(row))))}
         {!hasContentPage && !hasEditor && button('View', Eye, show('view'))}
         {button('Edit', Pencil, hasEditor ? () => openEditor(row.id) : show('edit'))}
-        {!isFixed && button(
+        {!isFixed &&
+          !hasApproval &&
+          button(
             'Duplicate',
             CopyPlus,
             hasEditor ? () => openEditor(`new?from=${row.id}`) : show('copy'),
@@ -272,6 +329,16 @@ export function ResourceManager({ name, resource, scope = {} }) {
                   Map in bulk
                 </Button>
               )}
+              {hasPreview && (
+                <Button
+                  variant="outline"
+                  onClick={() => setOpen({ mode: 'preview' })}
+                  disabled={!isReady}
+                >
+                  <Eye aria-hidden="true" className="size-5" />
+                  Preview
+                </Button>
+              )}
               {hasOrder && (
                 <Button variant="outline" onClick={() => setOpen({ mode: 'order' })}>
                   <ArrowUpDown aria-hidden="true" className="size-5" />
@@ -301,7 +368,9 @@ export function ResourceManager({ name, resource, scope = {} }) {
             : {
                 actions: bulkActions(resource),
                 onRun: (ids, action) =>
-                  bulk.mutate({ ids, action, message: `Changed ${ids.length}` }),
+                  action === 'copy-to'
+                    ? setOpen({ mode: action, ids })
+                    : bulk.mutate({ ids, action, message: bulkMessage(ids, action) }),
                 nameOf,
                 isBusy: bulk.isPending,
               }
@@ -311,6 +380,20 @@ export function ResourceManager({ name, resource, scope = {} }) {
 
       {open?.mode === 'bulk' && (
         <BulkMapping serviceId={serviceId} references={references.data} onClose={close} />
+      )}
+      {open?.mode === 'preview' && (
+        <PagePreviewDialog
+          {...{ name, resource, serviceId }}
+          references={references.data}
+          onClose={close}
+        />
+      )}
+      {open?.mode === 'copy-to' && (
+        <CopyItemsDialog
+          {...{ name, resource, optionsFor }}
+          ids={open.ids}
+          onClose={close}
+        />
       )}
       {open?.mode === 'order' && (
         <ReorderDialog
@@ -332,14 +415,28 @@ export function ResourceManager({ name, resource, scope = {} }) {
           This is permanent and cannot be undone.
         </ConfirmModal>
       )}
-      {open && !['delete', 'bulk', 'order'].includes(open.mode) && (
-        <Modal title={`${TITLES[open.mode]} ${singular}`} onClose={close}>
+      {open && ['add', 'edit', 'copy', 'view'].includes(open.mode) && (
+        <Modal
+          title={`${TITLES[open.mode]} ${singular}`}
+          isWide={open.mode !== 'view' && fields.some(({ kind }) => kind === 'richText')}
+          onClose={close}
+        >
           {open.mode === 'copy' && copyNote && <p className="mb-5 text-muted">{copyNote}</p>}
+          {open.mode === 'view' && hasPreview && (
+            <div className="mb-6">
+              <p className="mb-2 font-semibold">On the website</p>
+              <RecordPreview name={name} rows={[open.row]} />
+            </div>
+          )}
           {open.mode === 'view' ? (
             <DetailList
               rows={[
                 ...fields
-                  .filter(({ kind, showIf }) => kind !== 'heading' && (!showIf || showIf(values)))
+                  .filter(
+                    ({ kind, showIf }) =>
+                      // The formatted text is in the preview above.
+                      !['heading', 'richText'].includes(kind) && (!showIf || showIf(values)),
+                  )
                   .map((field) => [
                     field.label,
                     displayValue(field, values[field.name], optionsFor(field)),

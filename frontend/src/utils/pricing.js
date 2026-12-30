@@ -5,6 +5,14 @@ const nameIn = (list, id) => list.find((item) => item.id === id)?.name;
 
 export const formatCount = (count) => `${count} ${count === 1 ? 'document' : 'documents'}`;
 
+const QUANTITIES = {
+  DOCUMENT: (count) => (count === 1 ? '' : ` for ${formatCount(count)}`),
+  PAGE: (count) => ` for ${count} ${count === 1 ? 'page' : 'pages'}`,
+  APPLICATION: () => '',
+};
+/** One charge of a quote, such as "Service fee for 3 documents". */
+export const lineText = ({ name, per, quantity }) => name + QUANTITIES[per](quantity);
+
 export function quantityText({ quantityMin, quantityMax }) {
   if (quantityMax === null) {
     return quantityMin === 1 ? 'Any number of documents' : `${quantityMin} or more documents`;

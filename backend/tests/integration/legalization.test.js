@@ -16,6 +16,7 @@ const { isOffered, whyHidden } = await import('../../src/modules/legalization/le
 const { fillTemplate } = await import('../../src/modules/legalization/legalization.notifications.js');
 const { checkAnswers } = await import('../../src/modules/legalization/applications.validation.js');
 const { applyPageMeta } = await import('../../src/middlewares/serveFrontend.js');
+const { getPageMeta } = await import('../../src/modules/legalization/legalization.service.js');
 const pages = await import('../../src/modules/cms/cms.repository.js');
 const applications = await import('../../src/modules/legalization/applications.repository.js');
 const repository = await import('../../src/modules/legalization/legalization.repository.js');
@@ -71,7 +72,7 @@ describe('customer details', () => {
     [null, 401],
     ['CUSTOMER', 403],
     ['TRAVEL_PARTNER', 403],
-    ['STAFF', 403],
+    ['STAFF', 200],
     ['SUPER_ADMIN', 200],
   ])('%s gets %i', async (role, status) => {
     as(role);
@@ -260,6 +261,12 @@ it('adds the address of the page, and what link previews show', () => {
   expect(page).not.toContain('noindex');
 });
 
+it('knows the main page also without an SEO entry', async () => {
+  repository.findActiveSeo.mockResolvedValue(null);
+  expect(await getPageMeta('/legalization')).toBeUndefined();
+  expect(await getPageMeta('/destinations/nowhere')).toBeNull();
+});
+
 it('fills in email templates', () => {
   expect(fillTemplate('Hi {{ name }}{{phone}}{{constructor}}', { name: 'Asha', phone: null })).toBe(
     'Hi Asha',
@@ -352,7 +359,8 @@ describe('combinations', () => {
   });
 
   it('stores a state with its country, and refuses a state of another country', async () => {
-    const send = (body) => request(app).post(`${ADMIN}/faqs`).send({ question: 'Q', answer: 'A', ...body });
+    const send = (body) =>
+      request(app).post(`${ADMIN}/sections`).send({ type: 'TEXT', heading: 'H', body: 'B', ...body });
     const saved = await send({ serviceId: SERVICE, stateId: KERALA });
     expect(saved.body.item).toMatchObject({ stateId: KERALA, originCountryId: INDIA, countryId: null });
     const wrong = await send({ serviceId: SERVICE, stateId: KERALA, originCountryId: FRANCE });
@@ -420,7 +428,6 @@ describe('content inheritance', () => {
       { ...row('uae', 'uae', null), serviceId: 's' },
     ]);
     repository.findVisibleOffers.mockResolvedValue([]);
-    repository.findMainContent.mockResolvedValue({ faqs: [], reviews: [] });
     repository.findActiveChoices.mockResolvedValue({
       countries: [uae, { id: 'peru', name: 'Peru' }],
       states: [],
@@ -434,14 +441,13 @@ describe('content inheritance', () => {
         row('h2', null, 'kerala', { title: 'From Kerala', summary: 'State summary' }),
       ],
       sections: [
-        row('service steps', null, null, { type: 'STEPS' }),
         row('service text', null, null, { type: 'TEXT' }),
         row('uae text', 'uae', null, { type: 'LIST' }),
       ],
-      faqs: [row('general', null, null), row('state', null, 'kerala'), row('both', 'uae', 'kerala')],
-      reviews: [row('general', null, null), row('state', null, 'kerala')],
-      documents: [],
     });
+    repository.findRecords.mockResolvedValue({ faqs: [], steps: [], documents: [] });
+    repository.findReviews.mockResolvedValue([]);
+    repository.findCategoryParents.mockResolvedValue([]);
   });
   const ids = (items) => items.map(({ id }) => id);
   const open = (query = '') => request(app).get(`/api/v1/legalization/services/degree${query}`);
@@ -453,9 +459,7 @@ describe('content inheritance', () => {
       summary: 'State summary',
       description: 'Service text',
     });
-    expect(ids(body.service.sections)).toEqual(['service steps', 'uae text']);
-    expect(ids(body.service.faqs)).toEqual(['both']);
-    expect(ids(body.service.reviews)).toEqual(['state']);
+    expect(ids(body.service.sections)).toEqual(['uae text']);
     expect(ids(body.service.fields)).toEqual(['everyone', 'uae']);
     expect(ids(body.service.countries)).toEqual(['uae']);
     expect(body.service.meta.title).toBe('Degree for UAE | Globalwayz');
@@ -515,13 +519,66 @@ describe('content inheritance', () => {
     expect(related.map(({ slug }) => slug)).toEqual(['everywhere', 'mapped/uae']);
   });
 
-  it('shows the general questions and reviews where a service has none', async () => {
-    const content = await repository.findServiceContent();
-    repository.findServiceContent.mockResolvedValue({ ...content, reviews: [] });
-    repository.findMainContent.mockResolvedValue({ faqs: [{ id: 'x' }], reviews: [{ id: 'main' }] });
-    const { body } = await open('?destination=uae');
-    expect(ids(body.service.reviews)).toEqual(['main']);
-    expect(ids(body.service.faqs)).toEqual(['both']);
+  it('uses the closest questions, steps and documents, each kind for itself', async () => {
+    repository.findVisibleServiceBySlug.mockResolvedValue({ ...service, categoryId: 'sub' });
+    repository.findCategoryParents.mockResolvedValue([
+      { id: 'sub', parentId: 'top' },
+      { id: 'top', parentId: null },
+    ]);
+    const own = { serviceId: 's' };
+    repository.findRecords.mockResolvedValue({
+      faqs: [
+        row('general', null, null),
+        row('for the UAE', 'uae', null),
+        row('service', null, null, own),
+        row('service, UAE', 'uae', null, own),
+      ],
+      steps: [
+        row('general, UAE', 'uae', null),
+        row('top', 'uae', null, { categoryId: 'top' }),
+        row('sub', null, null, { categoryId: 'sub' }),
+      ],
+      documents: [row('general', null, null), row('for the UAE', 'uae', null)],
+    });
+    const { service: page } = (await open('?destination=uae')).body;
+    expect(page.faqs).toEqual([{ id: 'service, UAE' }]);
+    expect(ids(page.steps)).toEqual(['sub']);
+    expect(ids(page.documents)).toEqual(['for the UAE']);
+    expect(repository.findRecords.mock.calls[0]).toMatchObject([
+      { serviceId: 's', categoryIds: ['sub', 'top'], choices: { countryId: 'uae' } },
+      { withDrafts: false },
+    ]);
+  });
+
+  it('shows reviews of the service, those of the same place first, or else general ones', async () => {
+    const review = (id, extra) => ({
+      id,
+      customerName: 'Asha',
+      rating: 5,
+      text: 'Good',
+      reviewDate: new Date('2026-05-04T00:00:00Z'),
+      permissionNote: 'By email',
+      applicationId: null,
+      ...extra,
+    });
+    repository.findReviews.mockImplementation(async ({ serviceId }) =>
+      serviceId
+        ? [
+            review('imported', { sourceName: 'Google', service: { name: 'Degree' } }),
+            review('uae', { applicationId: 'a', countryId: 'uae', country: { name: 'UAE' } }),
+          ]
+        : [review('general')],
+    );
+    const { reviews } = (await open('?destination=uae')).body.service;
+    expect(ids(reviews)).toEqual(['uae', 'imported']);
+    expect(reviews[0]).toMatchObject({ isVerified: true, about: 'UAE', reviewDate: '2026-05-04' });
+    expect(reviews[1]).toMatchObject({ isVerified: false, sourceName: 'Google', about: 'Degree' });
+    expect(JSON.stringify(reviews)).not.toMatch(/permissionNote|applicationId/);
+
+    repository.findReviews.mockImplementation(async ({ serviceId }) =>
+      serviceId ? [] : [review('general')],
+    );
+    expect(ids((await open()).body.service.reviews)).toEqual(['general']);
   });
 
   it('tells a page that was taken offline from one that never was', async () => {

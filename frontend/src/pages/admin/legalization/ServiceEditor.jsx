@@ -17,6 +17,8 @@ import { LEGALIZATION_KEY, useReferences, useRefresh } from './useLegalization.j
 const LIST_PATH = `${PATHS.ADMIN}/legalization/services`;
 const { fields: FIELDS, toValues } = LEGALIZATION_RESOURCES.services;
 
+const SHARED =
+  'Only those of this service are listed. Without an active one, customers see what is set for its category, or for all services.';
 const TABS = [
   { id: 'details', label: 'Details' },
   { id: 'prices', label: 'Pricing rules' },
@@ -31,12 +33,16 @@ const TABS = [
     label: 'Application form',
     note: 'Only the fields of this service are listed. Fields for all services are in the Application Form Builder.',
   },
-  { id: 'documents', label: 'Required documents' },
+  { id: 'documents', label: 'Required documents', note: SHARED },
   { id: 'heroes', label: 'Hero content' },
   { id: 'sections', label: 'Detailed content' },
-  { id: 'steps', label: 'Process steps' },
-  { id: 'faqs', label: 'FAQs' },
-  { id: 'reviews', label: 'Reviews' },
+  { id: 'steps', label: 'Process steps', note: SHARED },
+  { id: 'faqs', label: 'FAQs', note: SHARED },
+  {
+    id: 'reviews',
+    label: 'Reviews',
+    note: 'Without an approved review here, customers see the general ones.',
+  },
   { id: 'seo', label: 'SEO' },
 ];
 

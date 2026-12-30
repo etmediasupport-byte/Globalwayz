@@ -43,6 +43,20 @@ export async function sendEnquiry(values) {
   await apiClient.post('/legalization/enquiries', values);
 }
 
+/** token: the secret of a review link. Resolves to { customerName, service, country, isSent }. */
+export async function openReview(token, { signal } = {}) {
+  const { data } = await apiClient.post('/legalization/reviews/open', { token }, { signal });
+  return data;
+}
+
+/** image: an optional picture, as a Blob */
+export async function sendReview({ image, ...values }) {
+  const form = new FormData();
+  Object.entries(values).forEach(([key, value]) => form.append(key, value));
+  if (image) form.append('image', image, 'picture.jpg');
+  await apiClient.post('/legalization/reviews', form, { timeout: 60_000 });
+}
+
 /*
  * Quotes. The token is a secret that opens the saved quote. It is only sent in request bodies,
  * because addresses end up in logs.
@@ -65,7 +79,7 @@ export async function applyForQuote(values) {
   return data.reference;
 }
 
-// --- Admin: resource is a key of LEGALIZATION_RESOURCES, or "applications" or "enquiries" ---
+// --- Admin: resource is a key of LEGALIZATION_RESOURCES. For applications see casesService.js ---
 
 export async function listItems(resource, params, { signal } = {}) {
   const { data } = await apiClient.get(`${ADMIN}/${resource}`, { params, signal });
@@ -92,7 +106,12 @@ export async function setItemPublished(resource, id, isPublished) {
   await apiClient.patch(`${ADMIN}/${resource}/${id}/publish`, { isPublished });
 }
 
-/** action: activate, deactivate, publish, unpublish or archive */
+/** status: PENDING, APPROVED or REJECTED. Only for reviews. */
+export async function setItemApproval(resource, id, status) {
+  await apiClient.patch(`${ADMIN}/${resource}/${id}/approval`, { status });
+}
+
+/** action: activate, deactivate, publish, unpublish, approve, reject or archive */
 export async function changeItems(resource, ids, action) {
   const { data } = await apiClient.post(`${ADMIN}/${resource}/bulk`, { ids, action });
   return data.count;
@@ -101,6 +120,26 @@ export async function changeItems(resource, ids, action) {
 /** ids: all items of a list, in their new order. */
 export async function reorderItems(resource, ids) {
   await apiClient.post(`${ADMIN}/${resource}/reorder`, { ids });
+}
+
+/** Copies items to { serviceIds, categoryId, countryId, ... } and resolves to how many were added. */
+export async function copyItems(resource, ids, target) {
+  const { data } = await apiClient.post(`${ADMIN}/${resource}/copy-items`, { ids, ...target });
+  return data.count;
+}
+
+/** What customers see for { serviceId, countryId, stateId, withDrafts }. */
+export async function previewItems(resource, params, { signal } = {}) {
+  const { data } = await apiClient.get(`${ADMIN}/${resource}/preview`, { params, signal });
+  return data.items;
+}
+
+/** A PDF or image that everyone may open. Resolves to the name to save with the record. */
+export async function uploadSample(file) {
+  const form = new FormData();
+  form.append('file', file);
+  const { data } = await apiClient.post(`${ADMIN}/samples`, form, { timeout: 60_000 });
+  return data.name;
 }
 
 /** Resolves to the name to save with the record. */
@@ -171,12 +210,8 @@ export async function simulatePrice(params, { signal } = {}) {
   return data.simulation;
 }
 
-export const getApplication = (id, options) => getItem('applications', id, options);
-
-export async function addApplicationEvent(id, values) {
-  await apiClient.post(`${ADMIN}/applications/${id}/events`, values);
-}
-
-export async function setEnquiryStatus(id, status) {
-  await apiClient.patch(`${ADMIN}/enquiries/${id}/status`, { status });
+/** Resolves to the secret of a link with which the customer can write a review. */
+export async function createReviewLink(id) {
+  const { data } = await apiClient.post(`${ADMIN}/applications/${id}/review-link`);
+  return data.token;
 }

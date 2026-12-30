@@ -1,11 +1,21 @@
-import { ImageUp, LoaderCircle, Trash2 } from 'lucide-react';
+import { FileText, FileUp, ImageUp, LoaderCircle, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
-import { uploadImage } from '../../services/legalizationService.js';
+import { uploadImage, uploadSample } from '../../services/legalizationService.js';
 import { imageUrl } from '../../utils/images.js';
 import { Button } from '../ui/Button.jsx';
 
-/** value: the name of the uploaded image, or empty. */
-export function ImageUpload({ label, value, onChange, hint, error, isLabelHidden = false }) {
+const IMAGES = 'image/jpeg,image/png,image/webp';
+
+/** value: the name of the uploaded image, or empty. isSample: it can also be a PDF. */
+export function ImageUpload({
+  label,
+  value,
+  onChange,
+  hint,
+  error,
+  isLabelHidden = false,
+  isSample = false,
+}) {
   const id = useId();
   const [isUploading, setIsUploading] = useState(false);
   const [problem, setProblem] = useState('');
@@ -17,7 +27,7 @@ export function ImageUpload({ label, value, onChange, hint, error, isLabelHidden
     setProblem('');
     setIsUploading(true);
     try {
-      onChange(await uploadImage(file));
+      onChange(await (isSample ? uploadSample : uploadImage)(file));
     } catch (uploadError) {
       setProblem(uploadError.message);
     } finally {
@@ -25,8 +35,9 @@ export function ImageUpload({ label, value, onChange, hint, error, isLabelHidden
     }
   };
 
-  const Icon = isUploading ? LoaderCircle : ImageUp;
+  const Icon = isUploading ? LoaderCircle : isSample ? FileUp : ImageUp;
   const message = problem || error?.message;
+  const noun = isSample ? 'file' : 'image';
   return (
     <div>
       {!isLabelHidden && (
@@ -34,7 +45,18 @@ export function ImageUpload({ label, value, onChange, hint, error, isLabelHidden
           {label} <span className="font-normal text-muted">(optional)</span>
         </p>
       )}
-      {value && (
+      {value && isSample && (
+        <a
+          href={imageUrl(value)}
+          target="_blank"
+          rel="noreferrer"
+          className="mb-3 inline-flex min-h-11 items-center gap-2 font-semibold hover:underline"
+        >
+          <FileText aria-hidden="true" className="size-5" />
+          Open the current file
+        </a>
+      )}
+      {value && !isSample && (
         <img
           src={imageUrl(value)}
           alt={`Current ${label.toLowerCase()}`}
@@ -47,12 +69,12 @@ export function ImageUpload({ label, value, onChange, hint, error, isLabelHidden
           className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-primary/50 px-4 font-semibold hover:bg-mist has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-secondary"
         >
           <Icon aria-hidden="true" className={`size-5 ${isUploading ? 'animate-spin' : ''}`} />
-          {isUploading ? 'Uploading…' : value ? 'Replace image' : 'Upload image'}
+          {isUploading ? 'Uploading…' : value ? `Replace ${noun}` : `Upload ${noun}`}
           <input
             id={id}
             type="file"
             aria-label={label}
-            accept="image/jpeg,image/png,image/webp"
+            accept={isSample ? `application/pdf,${IMAGES}` : IMAGES}
             disabled={isUploading}
             onChange={upload}
             className="sr-only"

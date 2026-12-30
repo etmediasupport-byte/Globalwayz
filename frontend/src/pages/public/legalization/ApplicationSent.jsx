@@ -69,6 +69,12 @@ export function ApplicationSent({ reference, isEmailed = false, order }) {
           <li key={text}>{text}</li>
         ))}
       </ol>
+      <p className="mt-3">
+        <Link to={PATHS.TRACK} className="font-semibold text-primary underline">
+          Follow your application
+        </Link>{' '}
+        with the email address you gave us.
+      </p>
       <Link
         to={PATHS.LEGALIZATION}
         className="mt-8 inline-flex min-h-12 items-center rounded-lg bg-primary px-6 font-semibold text-white hover:bg-secondary print:hidden"

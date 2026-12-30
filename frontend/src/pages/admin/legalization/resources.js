@@ -10,7 +10,7 @@ import {
   PER_PAGE,
   PRICE_MODES,
 } from '../../../constants/pricing.js';
-import { formatDays } from '../../../utils/dates.js';
+import { formatDate, formatDays } from '../../../utils/dates.js';
 import { formatMoney } from '../../../utils/money.js';
 import { combinationPath, issuedIn } from '../../../utils/places.js';
 import {
@@ -23,6 +23,7 @@ import {
   scopeText,
   taxText,
 } from '../../../utils/pricing.js';
+import { STAGES } from './statuses.js';
 
 // Values match the enums in backend/prisma/schema.prisma.
 const SECTION_TYPES = [
@@ -49,6 +50,11 @@ const EVENTS = [
   { id: 'APPLICATION_CREATED', name: 'Application created, to the customer' },
   { id: 'APPLICATION_UPDATED', name: 'Application updated, to the customer' },
   { id: 'APPLICATION_TEAM', name: 'Application sent on the website, to your team' },
+  { id: 'REVIEW_REQUEST', name: 'Application completed, to ask the customer for a review' },
+  { id: 'STAFF_MESSAGE', name: 'Message from your team, to the customer' },
+  { id: 'DOCUMENTS_REQUESTED', name: 'Documents requested, to the customer' },
+  { id: 'QUOTE_REVISED', name: 'Price revised, to the customer' },
+  { id: 'CUSTOMER_NEWS', name: 'Message or document from a customer, to your team' },
 ];
 const RATINGS = [5, 4, 3, 2, 1].map((rating) => ({ id: rating, name: `${rating} out of 5` }));
 
@@ -313,12 +319,66 @@ const language = (name, label) => ({
   options: 'languages',
   filterOption: (option, values) => isUsable(option, values[name]),
 });
-/** For content that also fills pages without any of their own. */
-const SHARED_PAGE = {
-  ...service(MAIN_PAGE),
-  label: 'Page',
-  hint: `Those of the ${MAIN_PAGE.toLowerCase()} are also shown for places and for services that have none.`,
+/** For records that are shown everywhere unless they are limited. */
+const SCOPE_FIELDS = [
+  { name: 'scopeHeading', label: 'Where this is shown', kind: 'heading' },
+  {
+    ...service('All services'),
+    hint: 'Leave everything here at “all” or “any” for a general record. The closest records replace wider ones: first those of the service, then its category, then the place, and last the general ones.',
+  },
+  {
+    name: 'categoryId',
+    label: 'Service category',
+    kind: 'select',
+    options: 'categories',
+    emptyLabel: 'All categories',
+    showIf: ({ serviceId }) => !serviceId,
+    hint: 'Its subcategories show this too, unless they have their own.',
+  },
+  { ...DESTINATION, emptyLabel: 'Any destination' },
+  ...ORIGIN,
+];
+const SCOPE_COLUMNS = [
+  {
+    label: 'Shown for',
+    render: (row) =>
+      row.service?.name ?? (row.category ? `Category: ${row.category.name}` : ALL_SERVICES),
+    isParent: true,
+  },
+  ...PLACE_COLUMNS,
+];
+/** What all records with SCOPE_FIELDS have in common. */
+const SCOPED = {
+  hasScope: true,
+  hasPreview: true,
+  hasOrder: true,
+  filter: { label: 'Service', options: 'services', noneLabel: 'Not for one service' },
+  extraFilters: [
+    {
+      name: 'categoryId',
+      label: 'Category',
+      options: 'categories',
+      noneLabel: 'Not for one category',
+      isParent: true,
+    },
+    ...PLACE_FILTERS,
+  ],
 };
+const FILE_FORMATS = ['PDF', 'JPG', 'PNG', 'WEBP', 'DOCX'].map((id) => ({ id, name: id }));
+
+/** Answers from before the text editor, as a document of it. */
+const toDocument = (text) => ({
+  type: 'doc',
+  content: text.split('\n').map((line) => ({
+    type: 'paragraph',
+    ...(line && { content: [{ type: 'text', text: line }] }),
+  })),
+});
+
+const isFromCustomer = ({ applicationId }) => Boolean(applicationId);
+const isImported = (values) => !isFromCustomer(values);
+/** Nobody can change what a customer wrote. */
+const lockedForCustomer = (field) => ({ ...field, isDisabled: isFromCustomer });
 const sectionFields = (types) => [
   { ...service(MAIN_PAGE), label: 'Page' },
   ...PLACE_FIELDS,
@@ -338,6 +398,9 @@ const sectionFields = (types) => [
  * pageTarget: what the page editor opens for an item (utils/pageTarget.js).
  * isContent: the item is published or a draft, instead of active or inactive.
  * hasOrder:  a dialog puts all items of the list in order.
+ * hasScope:  items can be general, or for a category, a service or a place. Several can be copied.
+ * hasPreview: shows the items as on the website (RecordPreview.jsx).
+ * hasApproval: items are approved or rejected, instead of active or inactive.
  * canRemove(row): whether an item can be archived. By default all can.
  * isFixed:   items can be edited but not added, duplicated or archived.
  */
@@ -598,24 +661,40 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     nameOf: (row) => row.heading,
   },
   steps: {
+    ...SCOPED,
     label: 'Process steps',
-    singular: 'group of steps',
-    isContent: true,
-    filter: { label: 'Page', options: 'services' },
-    extraFilters: PLACE_FILTERS,
+    singular: 'step',
+    intro: 'What happens from the first document to the delivery, one step after the other.',
     columns: [
-      { label: 'Heading', render: (row) => row.heading },
-      { label: 'Page', render: (row) => row.service?.name ?? MAIN_PAGE, isParent: true },
-      ...PLACE_COLUMNS,
-      { label: 'Steps', render: (row) => row.items.length },
+      { label: 'Step', render: (row) => row.title },
+      { label: 'Number', render: (row) => row.stepNumber ?? 'By position' },
+      { label: 'Duration', render: (row) => row.duration },
+      ...SCOPE_COLUMNS,
     ],
     fields: [
-      ...sectionFields([]),
-      { name: 'items', label: 'Steps', kind: 'items' },
-      ORDER,
-      PUBLISHED,
+      { name: 'title', label: 'Title' },
+      { name: 'description', label: 'Description', kind: 'textarea', optional: true },
+      {
+        name: 'duration',
+        label: 'Estimated duration',
+        optional: true,
+        hint: 'For example “2 to 3 days”.',
+      },
+      { name: 'icon', label: 'Icon', kind: 'icon', hasNone: true },
+      { name: 'image', label: 'Image', kind: 'image', hint: IMAGE_HINT },
+      ...SCOPE_FIELDS,
+      { name: 'displayHeading', label: 'Display', kind: 'heading' },
+      {
+        name: 'stepNumber',
+        label: 'Step number',
+        inputMode: 'numeric',
+        optional: true,
+        hint: 'Leave empty to number the steps by their position.',
+      },
+      POSITION,
+      ACTIVE,
     ],
-    nameOf: (row) => row.heading,
+    nameOf: (row) => row.title,
   },
   heroes: {
     label: 'Hero content',
@@ -642,25 +721,54 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     nameOf: (row) => `the hero of ${row.service.name}`,
   },
   documents: {
+    ...SCOPED,
     label: 'Required documents',
     singular: 'document',
-    intro: 'What the customer must send. Shown on the service page.',
-    filter: { label: 'Service', options: 'services' },
-    extraFilters: PLACE_FILTERS,
+    intro: 'What the customer must send.',
+    extraFilters: [
+      {
+        name: 'need',
+        label: 'Needed',
+        options: [
+          { id: 'REQUIRED', name: 'Mandatory' },
+          { id: 'OPTIONAL', name: 'Optional' },
+        ],
+      },
+      ...SCOPED.extraFilters,
+    ],
     columns: [
       { label: 'Name', render: (row) => row.name },
-      { label: 'Service', render: (row) => row.service.name, isParent: true },
-      ...PLACE_COLUMNS,
-      { label: 'Required', render: (row) => (row.isRequired ? 'Yes' : 'No') },
+      { label: 'Needed', render: (row) => (row.isRequired ? 'Mandatory' : 'Optional') },
+      { label: 'Formats', render: (row) => row.acceptedFormats?.join(', ') || 'Any' },
+      { label: 'Sample', render: (row) => (row.sampleFile ? 'Yes' : 'No') },
+      ...SCOPE_COLUMNS,
     ],
     fields: [
-      service(),
-      ...PLACE_FIELDS,
-      { ...NAME, onCopy: undefined },
+      { ...NAME, label: 'Document name', onCopy: undefined },
       { name: 'description', label: 'Description', kind: 'textarea', optional: true },
-      { name: 'isRequired', label: 'Always required', kind: 'checkbox', initial: true },
-      ORDER,
-      ACTIVE,
+      {
+        name: 'isRequired',
+        label: 'Mandatory',
+        kind: 'checkbox',
+        initial: true,
+        hint: 'When this is off, the document is marked as optional.',
+      },
+      {
+        name: 'acceptedFormats',
+        label: 'Accepted file formats',
+        kind: 'checklist',
+        options: FILE_FORMATS,
+        noneLabel: 'any format',
+        hint: 'Shown to customers. What an upload question accepts is set in the Application Form Builder.',
+      },
+      {
+        name: 'sampleFile',
+        label: 'Sample document',
+        kind: 'file',
+        hint: 'PDF, JPEG, PNG or WebP, up to 10 MB. Everyone can open it, so never upload the document of a real customer.',
+      },
+      ...SCOPE_FIELDS,
+      ...DISPLAY,
     ],
   },
   fields: {
@@ -709,6 +817,59 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
       ACTIVE,
     ],
     nameOf: (row) => row.label,
+  },
+  statuses: {
+    label: 'Statuses',
+    singular: 'status',
+    hasOrder: true,
+    canRemove: ({ key }) => !key,
+    intro:
+      'What an enquiry or application can be. The website gives the standard statuses by itself in some cases, so you can rename or deactivate them but not archive them. Renaming one also renames it for customers.',
+    columns: [
+      { label: 'Name', render: (row) => row.name },
+      {
+        label: 'Used for',
+        render: (row) =>
+          [row.isForEnquiries && 'Enquiries', row.isForApplications && 'Applications']
+            .filter(Boolean)
+            .join(', '),
+      },
+      { label: 'Stage', render: (row) => nameIn(STAGES, row.stage) },
+      { label: 'Kind', render: (row) => (row.key ? 'Standard' : 'Your own') },
+      { label: 'In use', render: (row) => row._count.enquiries + row._count.applications },
+    ],
+    fields: [
+      NAME,
+      {
+        name: 'description',
+        label: 'Explanation for customers',
+        kind: 'textarea',
+        optional: true,
+        hint: 'Shown with the name on their tracking page.',
+      },
+      {
+        name: 'stage',
+        label: 'Stage',
+        kind: 'select',
+        options: STAGES,
+        isDisabled: ({ key }) => Boolean(key),
+      },
+      {
+        name: 'isForEnquiries',
+        label: 'Can be chosen for enquiries',
+        kind: 'checkbox',
+        showIf: ({ key }) => !key,
+      },
+      {
+        name: 'isForApplications',
+        label: 'Can be chosen for applications',
+        kind: 'checkbox',
+        initial: true,
+        showIf: ({ key }) => !key,
+      },
+      POSITION,
+      ACTIVE,
+    ],
   },
   'option-lists': {
     label: 'Groups',
@@ -1066,48 +1227,112 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     nameOf: (row) => `${row.sourceLanguage.label} to ${row.targetLanguage.label}`,
   },
   faqs: {
+    ...SCOPED,
     label: 'FAQs',
     singular: 'question',
-    isContent: true,
-    filter: { label: 'Page', options: 'services' },
-    extraFilters: PLACE_FILTERS,
-    columns: [
-      { label: 'Question', render: (row) => row.question },
-      { label: 'Page', render: (row) => row.service?.name ?? MAIN_PAGE, isParent: true },
-      ...PLACE_COLUMNS,
-      { label: 'Position', render: (row) => row.sortOrder },
-    ],
+    columns: [{ label: 'Question', render: (row) => row.question }, ...SCOPE_COLUMNS],
     fields: [
-      SHARED_PAGE,
-      ...PLACE_FIELDS,
       { name: 'question', label: 'Question' },
-      { name: 'answer', label: 'Answer', kind: 'textarea' },
-      ORDER,
-      PUBLISHED,
+      { name: 'answerDocument', label: 'Answer', kind: 'richText' },
+      ...SCOPE_FIELDS,
+      ...DISPLAY,
     ],
+    toValues: (row) => ({ ...row, answerDocument: row.answerDocument ?? toDocument(row.answer) }),
     nameOf: (row) => row.question,
   },
   reviews: {
     label: 'Reviews',
     singular: 'review',
-    isContent: true,
-    intro: 'Publish only real reviews from your customers, with their permission.',
-    filter: { label: 'Page', options: 'services' },
-    extraFilters: PLACE_FILTERS,
+    hasApproval: true,
+    hasPreview: true,
+    hasOrder: true,
+    intro:
+      'Only approved reviews are on the website. Customers write theirs through the link of a completed application, and only those are called verified. Add other reviews only if they are real and you may show them. Pages show the reviews of their service or place, or else the general ones.',
+    filter: { label: 'Service', options: 'services', noneLabel: 'Not for one service' },
+    extraFilters: [
+      {
+        name: 'source',
+        label: 'Source',
+        options: [
+          { id: 'CUSTOMER', name: 'Sent by a customer' },
+          { id: 'IMPORTED', name: 'Imported' },
+        ],
+      },
+      { name: 'rating', label: 'Rating', options: RATINGS },
+      { ...PLACE_FILTERS[0], label: 'Country' },
+    ],
     columns: [
       { label: 'Customer', render: (row) => row.customerName },
       { label: 'Rating', render: (row) => `${row.rating} out of 5` },
-      { label: 'Page', render: (row) => row.service?.name ?? MAIN_PAGE, isParent: true },
-      ...PLACE_COLUMNS,
+      { label: 'Service', render: (row) => row.service?.name ?? 'General', isParent: true },
+      { label: 'Country', render: (row) => row.country?.name ?? 'Any', isPlace: true },
+      { label: 'Date', render: (row) => formatDate(row.reviewDate) },
+      {
+        label: 'Verification',
+        render: (row) =>
+          isFromCustomer(row)
+            ? 'Verified customer'
+            : `${row.sourceName ?? 'No source'}, ${row.isSourceChecked ? 'checked' : 'not checked'}`,
+      },
     ],
     fields: [
-      SHARED_PAGE,
-      ...PLACE_FIELDS,
-      { name: 'customerName', label: 'Customer name' },
-      { name: 'rating', label: 'Rating', kind: 'select', options: RATINGS },
-      { name: 'text', label: 'Review', kind: 'textarea' },
-      ORDER,
-      PUBLISHED,
+      lockedForCustomer({ name: 'customerName', label: 'Customer display name' }),
+      lockedForCustomer({ name: 'rating', label: 'Rating', kind: 'select', options: RATINGS }),
+      lockedForCustomer({
+        name: 'text',
+        label: 'Review',
+        kind: 'textarea',
+        hint: 'Exactly as the customer wrote it.',
+      }),
+      lockedForCustomer({ name: 'reviewDate', label: 'Review date', inputType: 'date' }),
+      {
+        name: 'image',
+        label: 'Profile image',
+        kind: 'image',
+        hint: `${IMAGE_HINT} Only with the permission of the customer.`,
+        showIf: isImported,
+      },
+      {
+        name: 'removesImage',
+        label: 'Remove the picture the customer sent',
+        kind: 'checkbox',
+        showIf: (values) => isFromCustomer(values) && Boolean(values.image),
+      },
+      { name: 'aboutHeading', label: 'What it is about', kind: 'heading' },
+      lockedForCustomer(service('No single service')),
+      lockedForCustomer({ ...DESTINATION, label: 'Country', emptyLabel: 'No single country' }),
+      ...ORIGIN.map(lockedForCustomer),
+      { name: 'sourceHeading', label: 'Where it comes from', kind: 'heading', showIf: isImported },
+      {
+        name: 'sourceName',
+        label: 'Source',
+        showIf: isImported,
+        hint: 'For example Google, or Email from the customer. The website shows this as “From …”.',
+      },
+      {
+        name: 'sourceUrl',
+        label: 'Link to the original',
+        inputType: 'url',
+        optional: true,
+        showIf: isImported,
+        hint: 'The website links to it.',
+      },
+      {
+        name: 'permissionNote',
+        label: 'Permission to show it',
+        kind: 'textarea',
+        showIf: isImported,
+        hint: 'Who allowed it, how and when. Only you see this.',
+      },
+      {
+        name: 'isSourceChecked',
+        label: 'I compared this with the original',
+        kind: 'checkbox',
+        showIf: isImported,
+        hint: 'Only for you. The website calls only reviews sent by your customers verified.',
+      },
+      { name: 'displayHeading', label: 'Display', kind: 'heading' },
+      POSITION,
     ],
     nameOf: (row) => `the review by ${row.customerName}`,
   },
@@ -1124,14 +1349,14 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
         name: 'recipient',
         label: 'Your team’s email address',
         inputType: 'email',
-        showIf: ({ event }) => ['ENQUIRY_TEAM', 'APPLICATION_TEAM'].includes(event),
+        showIf: ({ event }) => ['ENQUIRY_TEAM', 'APPLICATION_TEAM', 'CUSTOMER_NEWS'].includes(event),
       },
       { name: 'subject', label: 'Subject' },
       {
         name: 'body',
         label: 'Message',
         kind: 'textarea',
-        hint: 'Words in double curly brackets are filled in for each email. Enquiries: {{name}}, {{email}}, {{phone}}, {{service}}, {{documents}}, {{message}}, and for quotes also {{reference}} and {{price}}. Applications: {{name}}, {{reference}}, {{service}}, {{documents}}, {{price}}, {{status}}, {{note}}.',
+        hint: 'Words in double curly brackets are filled in for each email. Enquiries: {{name}}, {{email}}, {{phone}}, {{service}}, {{documents}}, {{message}}, and for quotes also {{reference}} and {{price}}. Applications: {{name}}, {{reference}}, {{service}}, {{documents}}, {{price}}, {{status}}, {{note}}. Asking for a review: the same, and {{reviewLink}}, which must be in the message. All emails can have {{trackingLink}}. Messages: {{message}}. Requested documents: {{requested}}. New price: {{reason}}. From a customer: {{news}}.',
       },
       ACTIVE,
     ],

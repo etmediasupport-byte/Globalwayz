@@ -9,6 +9,7 @@ import { DesktopMenu } from './siteMenu/DesktopMenu.jsx';
 import { MenuLabel, MenuLink } from './siteMenu/MenuLink.jsx';
 import { MobileMenu } from './siteMenu/MobileMenu.jsx';
 
+const TRACK = { id: 'track', label: 'Track application', to: PATHS.TRACK, children: [] };
 const LOGIN = { id: 'login', label: 'Log in', to: PATHS.LOGIN, children: [] };
 
 const TopBarItem = ({ item, className = '' }) => (
@@ -61,7 +62,8 @@ export function PublicHeader() {
           {topBar.map((item) => (
             <TopBarItem key={item.id} item={item} />
           ))}
-          <TopBarItem item={LOGIN} className="ml-auto" />
+          <TopBarItem item={TRACK} className="ml-auto" />
+          <TopBarItem item={LOGIN} />
         </nav>
       </div>
 
@@ -93,7 +95,7 @@ export function PublicHeader() {
           aria-label="Main"
           className="max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain border-t border-line px-5 pb-6 xl:hidden"
         >
-          <MobileMenu items={[...main, ...topBar, LOGIN]} />
+          <MobileMenu items={[...main, ...topBar, TRACK, LOGIN]} />
           <ButtonLink to={PATHS.REGISTER} className="mt-5 w-full">
             Apply for a visa
           </ButtonLink>

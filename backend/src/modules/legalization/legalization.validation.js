@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { today } from '../../utils/days.js';
 import { fromHundredths, toHundredths } from '../../utils/money.js';
 
 // Numbered steps have their own resource and schema.
@@ -33,6 +34,10 @@ const money = z.coerce
   .string()
   .trim()
   .regex(/^\d{1,8}(\.\d{1,2})?$/, 'Enter an amount such as 1500 or 1500.50');
+export const positiveMoney = money.refine(
+  (amount) => toHundredths(amount) > 0n,
+  'Enter an amount above zero',
+);
 const moneyOrZero = z.preprocess((value) => (value === '' ? '0' : value), money.default('0'));
 /** An empty input is a mistake here, not a zero. */
 const wholeNumber = (message, min, max) =>
@@ -341,9 +346,24 @@ export const sectionSchema = forPlaceNeedsService(
   }),
 );
 
-export const stepsSchema = forPlaceNeedsService(
-  z.object({ serviceId: optionalId, ...place, heading, body, items, sortOrder, isActive }),
-).transform((steps) => ({ ...steps, type: 'STEPS' }));
+/**
+ * Where a record is shown: everywhere, or limited to a category or one service, and to a place. A
+ * service already belongs to its category.
+ */
+const scope = { serviceId: optionalId, categoryId: optionalId, ...place };
+const scoped = (fields) =>
+  z
+    .object({ ...scope, ...fields, sortOrder: position, isActive })
+    .transform((record) => (record.serviceId ? { ...record, categoryId: null } : record));
+
+export const stepSchema = scoped({
+  stepNumber: optional(wholeNumber('Enter a number from 1 to 999', 1, 999)),
+  title: text(200),
+  description: optionalText(5000),
+  icon,
+  image,
+  duration: optionalText(100),
+});
 
 /** Empty parts keep what the service, or a wider place, already has. */
 export const heroSchema = z.object({
@@ -356,38 +376,59 @@ export const heroSchema = z.object({
   isActive,
 });
 
-export const documentSchema = z.object({
-  serviceId: id,
-  ...place,
+/** What the forms can receive. See detectFileType in forms.files.js. */
+export const FILE_FORMATS = ['PDF', 'JPG', 'PNG', 'WEBP', 'DOCX'];
+
+export const documentSchema = scoped({
   name: text(200),
   description: optionalText(1000),
   isRequired: z.boolean().default(true),
-  sortOrder,
-  isActive,
+  acceptedFormats: z.array(z.enum(FILE_FORMATS)).max(FILE_FORMATS.length).default([]),
+  sampleFile: optional(
+    z.string().regex(/^[0-9a-f-]{36}\.(pdf|jpg|png|webp)$/, 'Upload the file again'),
+  ),
 });
 
-export const faqSchema = forPlaceNeedsService(
-  z.object({
-    serviceId: optionalId,
-    ...place,
-    question: text(300),
-    answer: text(10_000),
-    sortOrder,
-    isActive,
-  }),
-);
+/** answerDocument: from the text editor. legalization.resources.js checks it. */
+export const faqSchema = scoped({
+  question: text(300),
+  answerDocument: z.looseObject({ type: z.literal('doc') }, 'This is required'),
+});
 
-export const reviewSchema = forPlaceNeedsService(
-  z.object({
-    serviceId: optionalId,
-    ...place,
-    customerName: text(120),
-    rating: z.coerce.number('Choose a rating').int().min(1, 'Choose a rating').max(5),
-    text: text(3000),
-    sortOrder,
-    isActive,
-  }),
-);
+const day = z
+  .string()
+  .pipe(z.iso.date('Choose a date'))
+  .refine((value) => value <= today(), 'Choose a date that is not in the future');
+const reviewText = {
+  customerName: text(120),
+  rating: z.coerce.number('Choose a rating').int().min(1, 'Choose a rating').max(5),
+  text: text(3000),
+};
+
+/** What an imported review needs besides this is checked in legalization.resources.js. */
+export const reviewSchema = z.object({
+  serviceId: optionalId,
+  ...place,
+  ...reviewText,
+  image,
+  removesImage: z.boolean().default(false),
+  reviewDate: day,
+  sourceName: optionalText(80),
+  sourceUrl: optional(z.url({ protocol: /^https?$/, error: 'Enter a complete web address' }).max(500)),
+  permissionNote: optionalText(500),
+  isSourceChecked: z.boolean().default(false),
+  sortOrder,
+});
+
+const reviewToken = z.string().regex(/^[\w-]{43}$/, 'This link is not complete');
+export const openReviewSchema = z.object({ token: reviewToken });
+/** Sent as a form, because it can have a picture. Everything in it is text. */
+export const customerReviewSchema = z.object({
+  token: reviewToken,
+  ...reviewText,
+  hasConsent: z.literal('true', 'Please confirm this'),
+});
+export const reviewStatusSchema = z.object({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']) });
 
 export const seoSchema = forPlaceNeedsService(
   z.object({
@@ -406,6 +447,22 @@ export const notificationSchema = z.object({
   body: text(10_000),
   isActive,
 });
+
+export const STATUS_STAGES = ['NEW', 'WAITING', 'WORKING', 'COMPLETED', 'CLOSED'];
+export const caseStatusSchema = z
+  .object({
+    name: text(80),
+    description: optionalText(300),
+    stage: z.enum(STATUS_STAGES),
+    isForEnquiries: z.boolean().default(false),
+    isForApplications: z.boolean().default(true),
+    sortOrder: position,
+    isActive,
+  })
+  .refine(({ isForEnquiries, isForApplications }) => isForEnquiries || isForApplications, {
+    path: ['isForApplications'],
+    message: 'Choose at least one',
+  });
 
 export const optionListSchema = z.object({
   name: text(120),
@@ -451,9 +508,20 @@ const placeFilter = z.union([z.guid(), z.literal('none')]).optional();
 
 export const listQuerySchema = z.object({
   q: z.string().trim().max(100).default(''),
-  parentId: z.guid().optional(),
+  parentId: placeFilter,
+  categoryId: placeFilter,
   // Archived items are listed only when asked for.
-  status: z.enum(['active', 'inactive', 'archived', 'published', 'draft']).optional(),
+  status: z
+    .enum([
+      ...['active', 'inactive', 'archived', 'published', 'draft'],
+      ...['pending', 'approved', 'rejected'],
+    ])
+    .optional(),
+  // Of reviews.
+  source: z.enum(['CUSTOMER', 'IMPORTED']).optional(),
+  rating: z.coerce.number().int().min(1).max(5).optional(),
+  // Of required documents.
+  need: z.enum(['REQUIRED', 'OPTIONAL']).optional(),
   type: z.enum(SERVICE_TYPES).optional(),
   countryId: placeFilter,
   originCountryId: placeFilter,
@@ -466,7 +534,21 @@ export const statusSchema = z.object({ isActive: z.boolean() });
 export const publishSchema = z.object({ isPublished: z.boolean() });
 export const bulkSchema = z.object({
   ids: z.array(z.guid()).min(1).max(100),
-  action: z.enum(['activate', 'deactivate', 'publish', 'unpublish', 'archive']),
+  action: z.enum([
+    ...['activate', 'deactivate', 'publish', 'unpublish', 'approve', 'reject', 'archive'],
+  ]),
+});
+/** Copies items to other services or places. Without services, to the category or place alone. */
+export const copyItemsSchema = z.object({
+  ids: z.array(z.guid()).min(1).max(100),
+  serviceIds: idList,
+  categoryId: optionalId,
+  ...place,
+});
+export const previewQuerySchema = z.object({
+  serviceId: optionalId,
+  ...place,
+  withDrafts: z.enum(['true', 'false']).default('false'),
 });
 /** All items of a list, in their new order. */
 export const reorderSchema = z.object({ ids: z.array(z.guid()).min(1).max(1000) });

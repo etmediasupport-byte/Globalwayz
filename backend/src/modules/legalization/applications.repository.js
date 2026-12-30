@@ -1,12 +1,23 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from '../../config/database.js';
+import { EVENT_SELECT, saveEvents } from './cases.repository.js';
 import { toTranslation } from './legalization.repository.js';
 
 const nameOf = { select: { name: true } };
 const NEWEST_FIRST = [{ createdAt: 'desc' }, { id: 'asc' }];
 const labelOnly = { select: { label: true } };
 const translationNames = { select: { sourceLanguage: labelOnly, targetLanguage: labelOnly } };
+const assignee = { select: { id: true, email: true } };
+const status = {
+  select: { id: true, key: true, name: true, description: true, stage: true },
+};
+const events = {
+  select: EVENT_SELECT,
+  orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+};
 const ENQUIRY_INCLUDE = {
+  status,
+  assignedTo: assignee,
   service: { select: { name: true, slug: true } },
   country: nameOf,
   originCountry: nameOf,
@@ -20,6 +31,8 @@ const ENQUIRY_INCLUDE = {
 // The hash is only needed to find a quote.
 const ENQUIRY_SHAPE = { include: ENQUIRY_INCLUDE, omit: { tokenHash: true, draft: true } };
 const APPLICATION_INCLUDE = {
+  status,
+  assignedTo: assignee,
   service: nameOf,
   country: nameOf,
   originCountry: nameOf,
@@ -33,12 +46,15 @@ const APPLICATION_INCLUDE = {
   formVersion: { select: { number: true, template: nameOf } },
 };
 
+const FILE_SELECT = { id: true, name: true, size: true, createdAt: true };
 const CHOSEN = ['visaCategory', 'processingOption', 'translationOption'];
 
 /** Shows options by the names they had when they were chosen, even if they were renamed since. */
 function toRecord(row) {
   if (!row) return row;
   const { labels, ...record } = row;
+  // Only needed to find the application of a review.
+  delete record.reviewTokenHash;
   record.translationOption &&= toTranslation(record.translationOption);
   for (const key of CHOSEN) {
     if (record[key] && labels?.[key]) record[key] = { ...record[key], name: labels[key] };
@@ -76,9 +92,29 @@ export const listEnquiries = (query) => list('legalizationEnquiry', ENQUIRY_SHAP
 export const listApplications = (query) =>
   list('legalizationApplication', { include: APPLICATION_INCLUDE }, query);
 
-export async function createEnquiry(data) {
+const findStatusId = async (tx, key) =>
+  (await tx.legalizationStatus.findUniqueOrThrow({ where: { key }, select: { id: true } })).id;
+
+/** statusKey: see legalization_statuses. The first entry of its history is saved with it. */
+export async function createEnquiry({ statusKey, ...data }) {
   const prisma = await getPrisma();
-  return toRecord(await prisma.legalizationEnquiry.create({ data, ...ENQUIRY_SHAPE }));
+  return prisma.$transaction(async (tx) => {
+    const statusId = await findStatusId(tx, statusKey);
+    const enquiry = await tx.legalizationEnquiry.create({
+      data: { ...data, statusId },
+      ...ENQUIRY_SHAPE,
+    });
+    await saveEvents(tx, { enquiryId: enquiry.id }, [
+      {
+        type: 'CREATED',
+        actor: 'CUSTOMER',
+        statusId,
+        statusName: enquiry.status.name,
+        isShared: true,
+      },
+    ]);
+    return toRecord(enquiry);
+  });
 }
 
 export async function findEnquiry(id) {
@@ -91,12 +127,29 @@ export async function findEnquiry(id) {
   );
 }
 
+/** With its history, for the page of one enquiry. */
+export async function findEnquiryDetails(id) {
+  const prisma = await getPrisma();
+  return toRecord(
+    await prisma.legalizationEnquiry.findUnique({
+      where: { id },
+      include: { ...ENQUIRY_INCLUDE, events },
+      omit: ENQUIRY_SHAPE.omit,
+    }),
+  );
+}
+
 /** tokenHash: see quotes.service.js. */
 export async function findQuote(tokenHash) {
   const prisma = await getPrisma();
   return toRecord(
     await prisma.legalizationEnquiry.findFirst({
-      where: { tokenHash, tokenExpiresAt: { gt: new Date() }, archivedAt: null },
+      where: {
+        tokenHash,
+        tokenExpiresAt: { gt: new Date() },
+        archivedAt: null,
+        status: { stage: { not: 'CLOSED' } },
+      },
       include: ENQUIRY_INCLUDE,
       omit: { tokenHash: true },
     }),
@@ -104,30 +157,34 @@ export async function findQuote(tokenHash) {
 }
 
 /** Changes a quote only while nobody works with it. Resolves to null otherwise. */
-export async function updateNewQuote(id, data) {
+export async function updateNewQuote(id, { statusKey, ...data }) {
   const prisma = await getPrisma();
   const { count } = await prisma.legalizationEnquiry.updateMany({
-    where: { id, status: 'NEW', archivedAt: null, application: { is: null } },
-    data,
+    where: {
+      id,
+      status: { stage: 'NEW' },
+      assignedToId: null,
+      archivedAt: null,
+      application: { is: null },
+      // Written by staff, such as a new price, or by the customer.
+      events: { none: { type: { not: 'CREATED' } } },
+    },
+    data: { ...data, statusId: await findStatusId(prisma, statusKey) },
   });
   return count === 0 ? null : findEnquiry(id);
 }
 
 /** Changes the choices of a quote until the application is sent. Resolves to whether it was not. */
-export async function updateOpenQuote(id, data) {
+export async function updateOpenQuote(id, data, newEvents = []) {
   const prisma = await getPrisma();
-  const { count } = await prisma.legalizationEnquiry.updateMany({
-    where: { id, archivedAt: null, application: { is: null } },
-    data,
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.legalizationEnquiry.updateMany({
+      where: { id, archivedAt: null, application: { is: null } },
+      data,
+    });
+    if (count > 0) await saveEvents(tx, { enquiryId: id }, newEvents);
+    return count > 0;
   });
-  return count > 0;
-}
-
-export async function updateEnquiry(id, data) {
-  const prisma = await getPrisma();
-  return toRecord(
-    await prisma.legalizationEnquiry.update({ where: { id }, data, ...ENQUIRY_SHAPE }),
-  );
 }
 
 export async function findApplication(id) {
@@ -136,19 +193,30 @@ export async function findApplication(id) {
     where: { id },
     include: {
       ...APPLICATION_INCLUDE,
-      events: {
+      review: { select: { status: true } },
+      events,
+      enquiry: { select: { id: true, reference: true, message: true, events } },
+      requests: {
         select: {
           id: true,
-          status: true,
+          name: true,
           note: true,
+          status: true,
+          problem: true,
           createdAt: true,
-          createdBy: { select: { email: true } },
+          files: { select: FILE_SELECT, orderBy: { createdAt: 'asc' } },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { createdAt: 'asc' },
       },
+      files: { where: { isAttached: true }, select: FILE_SELECT, orderBy: { createdAt: 'asc' } },
     },
   });
-  return toRecord(application);
+  if (!application) return application;
+  // The history starts with the enquiry.
+  const { enquiry, ...record } = toRecord(application);
+  if (!enquiry) return record;
+  const { events: earlier, ...about } = enquiry;
+  return { ...record, enquiry: about, events: [...record.events, ...earlier] };
 }
 
 /**
@@ -157,14 +225,17 @@ export async function findApplication(id) {
 export async function createApplication(data, createdById, fileIds = []) {
   const prisma = await getPrisma();
   return prisma.$transaction(async (tx) => {
-    if (data.enquiryId) {
-      await tx.legalizationEnquiry.update({
+    const statusId = await findStatusId(tx, 'APPLICATION_SUBMITTED');
+    // Whoever worked with the enquiry goes on with the application.
+    const enquiry =
+      data.enquiryId &&
+      (await tx.legalizationEnquiry.update({
         where: { id: data.enquiryId },
-        data: { status: 'CONVERTED', draft: Prisma.DbNull, draftSavedAt: null },
-      });
-    }
+        data: { statusId, hasCustomerNews: false, draft: Prisma.DbNull, draftSavedAt: null },
+        select: { assignedToId: true, hasCustomerNews: true },
+      }));
     const application = await tx.legalizationApplication.create({
-      data,
+      data: { ...data, statusId, assignedToId: enquiry?.assignedToId ?? data.assignedToId },
       include: APPLICATION_INCLUDE,
     });
     if (fileIds.length > 0) {
@@ -173,35 +244,32 @@ export async function createApplication(data, createdById, fileIds = []) {
         data: { applicationId: application.id, isAttached: true },
       });
     }
-    await tx.legalizationApplicationEvent.create({
-      data: {
-        applicationId: application.id,
-        status: application.status,
-        note: createdById ? 'Application created' : 'Sent by the customer from the website',
+    await saveEvents(tx, { applicationId: application.id }, [
+      {
+        type: 'CREATED',
+        actor: createdById ? 'STAFF' : 'CUSTOMER',
         createdById,
+        statusId,
+        statusName: application.status.name,
+        isShared: true,
       },
-    });
+    ]);
     return toRecord(application);
   });
 }
 
-export async function updateApplication(id, data) {
+/** toEvents(application): what to add to the history for the change. */
+export async function updateApplication(id, data, toEvents) {
   const prisma = await getPrisma();
-  return toRecord(
-    await prisma.legalizationApplication.update({
-      where: { id },
-      data,
-      include: APPLICATION_INCLUDE,
-    }),
-  );
-}
-
-export async function addApplicationEvent(applicationId, { status, note, createdById }) {
-  const prisma = await getPrisma();
-  await prisma.$transaction([
-    prisma.legalizationApplicationEvent.create({
-      data: { applicationId, status, note, createdById },
-    }),
-    prisma.legalizationApplication.update({ where: { id: applicationId }, data: { status } }),
-  ]);
+  return prisma.$transaction(async (tx) => {
+    const application = toRecord(
+      await tx.legalizationApplication.update({
+        where: { id },
+        data,
+        include: APPLICATION_INCLUDE,
+      }),
+    );
+    await saveEvents(tx, { applicationId: id }, toEvents(application));
+    return application;
+  });
 }

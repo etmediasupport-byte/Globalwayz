@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from '../../config/database.js';
+import { updateCase } from './cases.repository.js';
 
 const name = { select: { name: true } };
 const ASSIGNMENTS = {
@@ -295,18 +296,16 @@ export async function deleteUnusedFile(id) {
 }
 
 /** The form of an application and the files in it are saved together. */
-export async function saveApplicationForm(id, data, fileIds) {
-  const prisma = await getPrisma();
-  await prisma.$transaction([
-    prisma.legalizationApplication.update({ where: { id }, data, select: { id: true } }),
-    // A file that was replaced is deleted later.
-    prisma.legalizationFile.updateMany({
-      where: { applicationId: id, id: { notIn: fileIds } },
+export async function saveApplicationForm(id, data, fileIds, events) {
+  await updateCase('application', id, { data, events }, async (tx) => {
+    // A file that was replaced is deleted later. Those sent for a request are not part of the form.
+    await tx.legalizationFile.updateMany({
+      where: { applicationId: id, requestId: null, id: { notIn: fileIds } },
       data: { isAttached: false },
-    }),
-    prisma.legalizationFile.updateMany({
+    });
+    await tx.legalizationFile.updateMany({
       where: { id: { in: fileIds } },
       data: { applicationId: id, isAttached: true },
-    }),
-  ]);
+    });
+  });
 }

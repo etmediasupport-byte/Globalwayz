@@ -1,5 +1,6 @@
 /**
  * Column: { label, render(row) }. The first column names the row.
+ * Without renderActions there is no column with buttons.
  * Pass selection ({ ids, onChange, nameOf }) to add a checkbox to each row.
  */
 export function DataTable({ caption, columns, rows, renderActions, selection }) {
@@ -32,9 +33,11 @@ export function DataTable({ caption, columns, rows, renderActions, selection }) 
                 {label}
               </th>
             ))}
-            <th scope="col" className="px-4 py-3">
-              <span className="sr-only">Actions</span>
-            </th>
+            {renderActions && (
+              <th scope="col" className="px-4 py-3">
+                <span className="sr-only">Actions</span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -62,9 +65,11 @@ export function DataTable({ caption, columns, rows, renderActions, selection }) 
                   </td>
                 ),
               )}
-              <td className="px-4 py-2">
-                <div className="flex justify-end gap-1">{renderActions(row)}</div>
-              </td>
+              {renderActions && (
+                <td className="px-4 py-2">
+                  <div className="flex justify-end gap-1">{renderActions(row)}</div>
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

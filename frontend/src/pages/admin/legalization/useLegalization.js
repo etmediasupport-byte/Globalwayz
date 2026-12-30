@@ -35,13 +35,16 @@ export function useRefresh() {
   return () => queryClient.invalidateQueries({ queryKey: LEGALIZATION_KEY });
 }
 
-/** Runs change(variables), reports the result and refreshes everything on screen. */
+/**
+ * Runs change(variables), reports the result and refreshes everything on screen. message: a text, or
+ * a function that makes it from the result.
+ */
 export function useChange(change, { onSettled } = {}) {
   const refresh = useRefresh();
   return useMutation({
     mutationFn: change,
     onSuccess: async (result, { message }) => {
-      if (message) toast.success(message);
+      if (message) toast.success(typeof message === 'function' ? message(result) : message);
       await refresh();
     },
     onError: (error) => toast.error(error.message),

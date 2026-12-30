@@ -1,4 +1,6 @@
+import { AppError } from '../../utils/AppError.js';
 import { toDate, toDay } from '../../utils/days.js';
+import { cleanDocument, plainText } from '../cms/cms.document.js';
 import { isToTeam } from './legalization.notifications.js';
 import { checkDependencies } from './legalization.options.js';
 import { placeKey, whyHidden } from './legalization.places.js';
@@ -13,6 +15,13 @@ const labelOnly = { select: { label: true } };
 const withPlaceKey = (data) => ({ ...data, scopeKey: placeKey(data) });
 const placeNames = { country: nameOf, originCountry: nameOf, state: nameOf };
 const forPlace = { include: { service: nameOf, ...placeNames }, hasPlace: true, hasContent: true };
+/** For records that are shown everywhere unless they are limited. See pickForPage. */
+const scoped = {
+  ...forPlace,
+  include: { ...forPlace.include, category: nameOf },
+  hasScope: true,
+  hasOrder: true,
+};
 const placeState = { select: { name: true, slug: true, isActive: true } };
 
 /** The most specific issuing place is enough, because a state belongs to one country. */
@@ -44,6 +53,38 @@ const withLinks =
   };
 const LIMIT_LINKS = { serviceIds: 'services', countryIds: 'countries', stateIds: 'states' };
 
+const MAX_ANSWER = 10_000;
+/** The formatted answer is always made here. Answers copied from before that have no document. */
+function withAnswer({ answerDocument, ...data }) {
+  if (!answerDocument) return data;
+  const { document, html, isEmpty } = cleanDocument(answerDocument);
+  const answer = plainText(document);
+  const problem =
+    (isEmpty && 'This is required') ||
+    (answer.length > MAX_ANSWER && `Use at most ${MAX_ANSWER} characters`);
+  if (problem) {
+    throw new AppError(422, 'VALIDATION_ERROR', problem, [
+      { field: 'body.answerDocument', message: problem },
+    ]);
+  }
+  return { ...data, answerDocument: document, answerHtml: html, answer };
+}
+
+const REVIEW_SOURCES = {
+  CUSTOMER: { applicationId: { not: null } },
+  IMPORTED: { applicationId: null },
+};
+
+/** An imported review must say where it comes from and why it may be shown. */
+function reviewProblem({ applicationId, sourceName, permissionNote }) {
+  if (applicationId) return null;
+  if (!sourceName) return { field: 'body.sourceName', message: 'Say where this review comes from' };
+  if (!permissionNote) {
+    return { field: 'body.permissionNote', message: 'Say who allowed you to show it, and when' };
+  }
+  return null;
+}
+
 /**
  * Everything the admin can manage. Each entry gets list, create, update, status, archive and
  * delete endpoints. To manage something new, add its model, its schema and one entry here.
@@ -56,6 +97,11 @@ const LIMIT_LINKS = { serviceIds: 'services', countryIds: 'countries', stateIds:
  * hasPublish:  has isPublished as well as isActive
  * hasPlace:    can be limited to a destination and an issuing place, and filtered by them
  * hasContent:  is inherited: items of a more specific place replace those of the service
+ * hasScope:    can also belong to a category, or to everything (pickForPage)
+ * hasApproval: has a status instead of a switch, and is active only while it is approved
+ * canApprove:  what the items that can be approved together have in common
+ * filters:     more parameters of the list, each a function that returns the condition
+ * onlyFrom:    the part of a form that may change an item: (input, current item)
  * where:       limits the entry to some rows of its model
  * searchWhere: used instead of searchField when more than one column is searched
  * toItem:      changes an item before it is sent to the admin
@@ -222,18 +268,51 @@ export const RESOURCES = Object.freeze({
   faqs: {
     model: 'legalizationFaq',
     schema: schemas.faqSchema,
-    searchField: 'question',
     parentField: 'serviceId',
     orderBy: [{ serviceId: 'asc' }, ...byOrderAnd('question')],
-    ...forPlace,
+    ...scoped,
+    searchWhere: (q) => ({ OR: [{ question: { contains: q } }, { answer: { contains: q } }] }),
+    toData: withAnswer,
   },
   reviews: {
     model: 'legalizationReview',
     schema: schemas.reviewSchema,
-    searchField: 'customerName',
+    searchWhere: (q) => ({
+      OR: ['customerName', 'text', 'sourceName'].map((key) => ({ [key]: { contains: q } })),
+    }),
     parentField: 'serviceId',
-    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
+    orderBy: [{ sortOrder: 'asc' }, { reviewDate: 'desc' }],
     ...forPlace,
+    // A review is about what the customer ordered, so it is never copied to anything else.
+    hasContent: false,
+    hasOrder: true,
+    hasApproval: true,
+    canApprove: {
+      OR: [
+        REVIEW_SOURCES.CUSTOMER,
+        { sourceName: { not: null }, permissionNote: { not: null } },
+      ],
+    },
+    filters: {
+      source: (source) => REVIEW_SOURCES[source],
+      rating: (rating) => ({ rating }),
+    },
+    check: reviewProblem,
+    // What a customer wrote stays as it is. Only its position and picture can be changed.
+    onlyFrom: (input, current) =>
+      current.applicationId
+        ? {
+            ...current,
+            sortOrder: input.sortOrder,
+            image: input.removesImage ? null : current.image,
+          }
+        : input,
+    toData: ({ reviewDate, removesImage, ...data }) => ({
+      ...data,
+      ...(removesImage && { image: null }),
+      reviewDate: toDate(reviewDate),
+    }),
+    toItem: ({ reviewDate, ...review }) => ({ ...review, reviewDate: toDay(reviewDate) }),
   },
   seo: {
     model: 'legalizationSeo',
@@ -265,13 +344,12 @@ export const RESOURCES = Object.freeze({
     ...forPlace,
   },
   steps: {
-    model: 'legalizationPageSection',
-    schema: schemas.stepsSchema,
-    searchField: 'heading',
+    model: 'legalizationProcessStep',
+    schema: schemas.stepSchema,
+    searchField: 'title',
     parentField: 'serviceId',
-    orderBy: [{ serviceId: 'asc' }, ...byOrderAnd('heading')],
-    where: { type: 'STEPS' },
-    ...forPlace,
+    orderBy: [{ serviceId: 'asc' }, ...byOrderAnd('title')],
+    ...scoped,
   },
   heroes: {
     model: 'legalizationHero',
@@ -287,8 +365,9 @@ export const RESOURCES = Object.freeze({
     schema: schemas.documentSchema,
     searchField: 'name',
     parentField: 'serviceId',
-    orderBy: [{ service: { sortOrder: 'asc' } }, ...byOrderAnd('name')],
-    ...forPlace,
+    orderBy: [{ serviceId: 'asc' }, ...byOrderAnd('name')],
+    ...scoped,
+    filters: { need: (need) => ({ isRequired: need === 'REQUIRED' }) },
   },
   fields: {
     model: 'legalizationField',
@@ -298,6 +377,19 @@ export const RESOURCES = Object.freeze({
     orderBy: [{ serviceId: 'asc' }, ...byOrderAnd('label')],
     ...forPlace,
     include: { ...forPlace.include, optionList: nameOf },
+  },
+  // The statuses of enquiries and applications.
+  statuses: {
+    model: 'legalizationStatus',
+    schema: schemas.caseStatusSchema,
+    searchField: 'name',
+    orderBy: byOrderAnd('name'),
+    include: { _count: { select: { enquiries: true, applications: true } } },
+    hasOrder: true,
+    // The website gives these by itself, so what they mean stays the same.
+    protectedBy: 'key',
+    onlyFrom: (input, { key, stage, isForEnquiries, isForApplications }) =>
+      key ? { ...input, stage, isForEnquiries, isForApplications } : input,
   },
   'option-lists': {
     model: 'legalizationOptionList',

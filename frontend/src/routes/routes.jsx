@@ -48,6 +48,14 @@ const ADMIN_PAGES = [
   },
 ];
 
+const STAFF_PAGES = ['applications', 'enquiries'].map((list) => ({
+  path: `${list}/:id`,
+  lazy: async () => {
+    const { StaffCasePage } = await import('../pages/staff/StaffCasePage.jsx');
+    return { element: <StaffCasePage list={list} /> };
+  },
+}));
+
 export const routes = [
   {
     errorElement: <ErrorPage />,
@@ -77,6 +85,14 @@ export const routes = [
           {
             path: PATHS.CONTACT,
             lazy: page(() => import('../pages/public/ContactPage.jsx')),
+          },
+          {
+            path: PATHS.TRACK,
+            lazy: page(() => import('../pages/public/TrackPage.jsx')),
+          },
+          {
+            path: PATHS.REVIEW,
+            lazy: page(() => import('../pages/public/ReviewPage.jsx')),
           },
           {
             // Shown inside the page builder, so it looks exactly like the website.
@@ -112,8 +128,12 @@ export const routes = [
       dashboard(PATHS.CUSTOMER, 'Customer', ROLES.CUSTOMER, () =>
         import('../pages/customer/CustomerDashboardPage.jsx'),
       ),
-      dashboard(PATHS.STAFF, 'Staff', ROLES.STAFF, () =>
-        import('../pages/staff/StaffDashboardPage.jsx'),
+      dashboard(
+        PATHS.STAFF,
+        'Staff',
+        ROLES.STAFF,
+        () => import('../pages/staff/StaffDashboardPage.jsx'),
+        { pages: STAFF_PAGES },
       ),
     ],
   },

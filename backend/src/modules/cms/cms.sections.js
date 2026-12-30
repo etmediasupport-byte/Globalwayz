@@ -73,7 +73,8 @@ const TYPES = {
   'rich-text': { text: richText },
   'image-text': { text: richText, imageSide: oneOf(['left', 'right']) },
   faqs: { showsRecords, items: item({}) },
-  reviews: { showsRecords, items: item({ rating: z.number().int().min(1).max(5).catch(5) }) },
+  // Only approved reviews from Reviews Management, so that nobody can type one in here.
+  reviews: { showsRecords },
   related: { showsRecords, serviceIds: z.array(z.guid()).default([]) },
   cta: { showsApply: flag(true), showsContact: flag(true) },
   contact: { showsForm: flag(true) },

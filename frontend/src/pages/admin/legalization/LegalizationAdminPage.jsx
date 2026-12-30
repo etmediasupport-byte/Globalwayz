@@ -5,6 +5,8 @@ import { ToggleButton } from '../../../components/ui/ToggleButton.jsx';
 import { LEGALIZATION_PAGES } from '../../../constants/legalizationPages.js';
 import { NotFoundPage } from '../../errors/NotFoundPage.jsx';
 import { Applications } from './Applications.jsx';
+import { AuditTrail } from './cases/AuditTrail.jsx';
+import { CasePage } from './cases/CasePage.jsx';
 import { CombinationEditor } from './CombinationEditor.jsx';
 import { EmailNotice } from './EmailNotice.jsx';
 import { Enquiries } from './Enquiries.jsx';
@@ -32,6 +34,7 @@ const VIEWS = {
   preview: { label: 'Preview of fields', component: FormPreview },
   applications: { label: 'Applications', component: Applications },
   enquiries: { label: 'Enquiries', component: Enquiries },
+  audit: { label: 'Audit trail', component: AuditTrail },
   tracking: { component: Tracking },
 };
 
@@ -53,6 +56,10 @@ export default function LegalizationAdminPage() {
   if (itemId && path === 'services') return <ServiceEditor key={itemId} id={itemId} />;
   if (itemId && path === 'service-mapping') return <CombinationEditor key={itemId} id={itemId} />;
   if (itemId && path === 'form-builder') return <FormEditor key={itemId} id={itemId} />;
+  if (itemId && path === 'applications') {
+    return <CasePage key={itemId} kind="application" id={itemId} />;
+  }
+  if (itemId && path === 'enquiries') return <CasePage key={itemId} kind="enquiry" id={itemId} />;
   if (path === 'page-editor' && !itemId) {
     return (
       <Suspense fallback={<LoadingScreen />}>

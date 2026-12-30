@@ -45,6 +45,17 @@ export async function setItemArchived(req, res) {
   res.json({ success: true, item });
 }
 
+export async function setItemApproval(req, res) {
+  const { params, body } = req.validated;
+  const item = await service.setItemApproval(req.resource, params.id, body.status);
+  res.json({ success: true, item });
+}
+
+export async function previewItems(req, res) {
+  const items = await service.previewRecords(req.params.resource, req.validated.query);
+  res.json({ success: true, items });
+}
+
 export async function reorderItems(req, res) {
   await service.reorderItems(req.resource, req.validated.body.ids);
   res.json({ success: true });
@@ -75,6 +86,11 @@ export async function contentLevels(req, res) {
 export async function copyContent(req, res) {
   const { from, to } = req.validated.body;
   const count = await combinations.copyContent(req.resource, from, to);
+  res.status(201).json({ success: true, count });
+}
+
+export async function copyItems(req, res) {
+  const count = await combinations.copyItems(req.resource, req.validated.body);
   res.status(201).json({ success: true, count });
 }
 

@@ -1,6 +1,6 @@
-import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { AppError } from '../../utils/AppError.js';
+import { hashOf, newToken } from '../../utils/secrets.js';
 import * as repository from './applications.repository.js';
 import {
   alreadyConverted,
@@ -12,10 +12,11 @@ import {
   labelsFor,
   priceFor,
   PRICE_INPUTS,
-  priceText,
-  toReference,
+  priceWithExtras,
 } from './applications.service.js';
 import { checkAnswers } from './applications.validation.js';
+import { updateCase } from './cases.repository.js';
+import { emailValues, priceText, toReference } from './cases.texts.js';
 import {
   applicationDetails,
   checkForm,
@@ -37,6 +38,7 @@ import {
   getOffered,
   notFound,
 } from './legalization.service.js';
+import { newReference, withNewReference } from './quotes.references.js';
 
 /*
  * A quote is an enquiry with a price. People see its reference. The customer opens it with a secret
@@ -44,17 +46,6 @@ import {
  */
 
 const VALID_FOR = 30 * 24 * 60 * 60 * 1000;
-// Without characters that look alike.
-const REFERENCE_CHARACTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-const REFERENCE_TRIES = 5;
-
-const hashOf = (token) => createHash('sha256').update(token).digest('hex');
-
-function newReference() {
-  const part = () =>
-    Array.from({ length: 4 }, () => REFERENCE_CHARACTERS[randomInt(REFERENCE_CHARACTERS.length)]);
-  return ['GWQ', part().join(''), part().join('')].join('-');
-}
 
 /**
  * Places that the service lets customers choose must be chosen, since the price depends on them.
@@ -89,22 +80,38 @@ async function checkChoices(input) {
   }
 }
 
-/** Chooses another reference in the unlikely case that one is taken. */
+/** When a quote that is given now stops working. */
+export const newExpiry = () => new Date(Date.now() + VALID_FOR);
+
 async function saveNewQuote(data) {
-  for (let attempt = 1; ; attempt += 1) {
-    const token = randomBytes(32).toString('base64url');
-    try {
-      const enquiry = await repository.createEnquiry({
-        ...data,
-        reference: newReference(),
-        tokenHash: hashOf(token),
-        tokenExpiresAt: new Date(Date.now() + VALID_FOR),
-      });
-      return { enquiry, token };
-    } catch (error) {
-      if (error.code !== 'P2002' || attempt === REFERENCE_TRIES) throw error;
-    }
+  const token = newToken();
+  const enquiry = await withNewReference(() =>
+    repository.createEnquiry({
+      ...data,
+      reference: newReference('GWQ'),
+      tokenHash: hashOf(token),
+      tokenExpiresAt: newExpiry(),
+    }),
+  );
+  return { enquiry, token };
+}
+
+/** Whether the customer can go on with an enquiry and make it an application. */
+export const canContinue = ({ kind, application, archivedAt, tokenExpiresAt, status }) =>
+  kind === 'QUOTE' &&
+  !application &&
+  !archivedAt &&
+  status.stage !== 'CLOSED' &&
+  new Date(tokenExpiresAt) > new Date();
+
+/** A new link to a quote, for a customer who is known to own it. An earlier link stops working. */
+export async function createQuoteLink(enquiry) {
+  if (!canContinue(enquiry)) {
+    throw new AppError(409, 'QUOTE_ENDED', 'This quote is no longer valid. Ask us for a new one.');
   }
+  const token = newToken();
+  await updateCase('enquiry', enquiry.id, { data: { tokenHash: hashOf(token) } });
+  return token;
 }
 
 /** Checks the choices and works out their price. answers: to the questions of the calculator. */
@@ -133,7 +140,13 @@ async function tidyUp() {
 export async function createQuote({ website, service: slug, token: oldToken, answers, ...input }) {
   if (website) return {}; // Spam. The sender gets the normal answer and nothing is saved.
 
-  const data = { ...(await toQuoteData(slug, input, answers)), kind: 'QUOTE', message: '' };
+  const order = await toQuoteData(slug, input, answers);
+  const data = {
+    ...order,
+    kind: 'QUOTE',
+    message: '',
+    statusKey: order.total ? 'QUOTATION_GENERATED' : 'ENQUIRY_RECEIVED',
+  };
   const old = oldToken ? await repository.findQuote(hashOf(oldToken)) : null;
   const updated = old && (await repository.updateNewQuote(old.id, data));
   const { enquiry, token } = updated
@@ -143,13 +156,7 @@ export async function createQuote({ website, service: slug, token: oldToken, ans
 
   // No second email when nothing in it changed.
   if (!updated || old.email !== data.email || priceText(old) !== priceText(data)) {
-    const values = {
-      ...data,
-      reference: enquiry.reference,
-      service: enquiry.service.name,
-      documents: data.documentCount,
-      price: priceText(data),
-    };
+    const values = emailValues(enquiry);
     // Not awaited: a slow mail server must not delay the customer.
     notify('ENQUIRY_TEAM', data.email, values);
     notify('ENQUIRY_CUSTOMER', data.email, values);
@@ -325,7 +332,20 @@ export async function changeChoices({ token, service, answers, ...input }) {
     ...(!isSame && data),
     ...(enquiry.draft && { draft: { ...enquiry.draft, order: null } }),
   };
-  if (!(await repository.updateOpenQuote(enquiry.id, change))) throw alreadyConverted();
+  // Staff set the price before, so they can see that it was replaced.
+  const events =
+    !isSame && enquiry.quote.isRevised
+      ? [
+          {
+            type: 'QUOTE_REVISED',
+            actor: 'CUSTOMER',
+            note: 'The price was worked out again, because the choices were changed.',
+            details: { before: enquiry.quote, after: data.quote },
+            isShared: true,
+          },
+        ]
+      : [];
+  if (!(await repository.updateOpenQuote(enquiry.id, change, events))) throw alreadyConverted();
   return openQuote(token);
 }
 
@@ -338,7 +358,7 @@ const checkQuotedForm = async (version, enquiry, answers) =>
 async function quoteWith(enquiry, formAnswers) {
   if (!hasExtras(formAnswers, enquiry.answers)) return enquiry.quote;
   const choices = Object.fromEntries(PRICE_INPUTS.map((key) => [key, enquiry[key]]));
-  return (await priceFor({ ...choices, answers: enquiry.answers, formAnswers })).quote;
+  return (await priceWithExtras(enquiry, { ...choices, answers: enquiry.answers, formAnswers })).quote;
 }
 
 /**

@@ -76,7 +76,6 @@ export function CheckField({ label, value, onChange, hint }) {
   );
 }
 
-const RATINGS = [5, 4, 3, 2, 1].map((id) => ({ id, name: `${id} ${id === 1 ? 'star' : 'stars'}` }));
 
 /** One field of a repeating entry, as described in constants/sectionTypes.js. */
 export function ItemField({ field: { label, kind, placeholder, maxLength = 300 }, value, onChange }) {
@@ -90,8 +89,6 @@ export function ItemField({ field: { label, kind, placeholder, maxLength = 300 }
       return <IconChoice {...props} hasNone />;
     case 'image':
       return <ImageUpload {...props} />;
-    case 'rating':
-      return <SelectField {...props} options={RATINGS} onChange={(stars) => onChange(Number(stars))} />;
     default:
       return <TextField {...props} placeholder={placeholder} maxLength={maxLength} />;
   }

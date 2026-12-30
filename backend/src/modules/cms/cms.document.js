@@ -270,6 +270,15 @@ const hasContent = ({ type, text, content = [] }) =>
   Boolean(text?.trim()) ||
   content.some(hasContent);
 
+const LINES = ['paragraph', 'heading', 'hardBreak', 'listItem', 'tableRow'];
+/** The words of a clean document, with its lines, for searching and for search engines. */
+export const plainText = (node) =>
+  linesOf(node)
+    .replace(/ *\n\s*/g, '\n')
+    .trim();
+const linesOf = ({ type, text = '', content = [] }) =>
+  text + content.map(linesOf).join(type === 'tableRow' ? ' ' : '') + (LINES.includes(type) ? '\n' : '');
+
 /** Returns { document, html, isEmpty }. Both are clean, and say the same. */
 export function cleanDocument(input) {
   const document = cleanNode(input, ['doc'], 0);

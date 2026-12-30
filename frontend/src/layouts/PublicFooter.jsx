@@ -4,6 +4,7 @@ import { useSiteMenu } from '../hooks/useSiteMenu.js';
 import { MenuLink } from './siteMenu/MenuLink.jsx';
 
 const ACCOUNT_LINKS = [
+  { id: 'track', label: 'Track application', to: PATHS.TRACK },
   { id: 'login', label: 'Log in', to: PATHS.LOGIN },
   { id: 'register', label: 'Register', to: PATHS.REGISTER },
 ];

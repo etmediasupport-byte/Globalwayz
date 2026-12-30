@@ -23,20 +23,6 @@ const answers = z
   .default({});
 // Hidden from people, so only automated spam fills it in.
 const website = z.string().max(500).default('');
-const page = z.coerce.number().int().min(1).max(10_000).default(1);
-
-export const ENQUIRY_STATUSES = ['NEW', 'CONTACTED', 'CONVERTED', 'CLOSED'];
-export const APPLICATION_STATUSES = ['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'];
-
-const listQuery = (statuses) =>
-  z.object({
-    q: z.string().trim().max(100).default(''),
-    status: z.enum([...statuses, 'archived']).optional(),
-    parentId: z.guid().optional(),
-    page,
-  });
-export const enquiryListSchema = listQuery(ENQUIRY_STATUSES);
-export const applicationListSchema = listQuery(APPLICATION_STATUSES);
 
 export const idParamsSchema = z.object({ id: z.guid() });
 
@@ -112,9 +98,6 @@ export const quoteApplicationSchema = z.object({
   answers,
 });
 
-// CONVERTED is set only by creating an application from the enquiry.
-export const enquiryStatusSchema = z.object({ status: z.enum(['NEW', 'CONTACTED', 'CLOSED']) });
-
 export const applicationSchema = z
   .object({
     enquiryId: optionalId,
@@ -129,11 +112,6 @@ export const applicationSchema = z
     answers,
   })
   .refine(...needsPages);
-
-export const eventSchema = z.object({
-  status: z.enum(APPLICATION_STATUSES),
-  note: optionalText(1000),
-});
 
 const ANSWER_SCHEMAS = {
   TEXT: text(500),

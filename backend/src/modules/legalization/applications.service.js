@@ -3,6 +3,13 @@ import { AppError } from '../../utils/AppError.js';
 import * as repository from './applications.repository.js';
 import { checkAnswers } from './applications.validation.js';
 import {
+  changesBetween,
+  changesInAnswers,
+  emailValues,
+  priceText,
+  toReference,
+} from './cases.texts.js';
+import {
   applicationDetails,
   checkForm,
   fileIdsIn,
@@ -21,17 +28,10 @@ import {
   getCalculatorFields,
   getFormFields,
   notFound,
-  PAGE_SIZE,
-  toPage,
 } from './legalization.service.js';
+import { newReference, withNewReference } from './quotes.references.js';
+import { revisedPrice, toRevisedQuote } from './quotes.revisions.js';
 
-const REFERENCE_PREFIX = 'GWL-';
-const STATUS_NAMES = {
-  PENDING: 'Pending',
-  PROCESSING: 'Processing',
-  COMPLETED: 'Completed',
-  CANCELLED: 'Cancelled',
-};
 // A change to any of these means the price must be worked out again.
 export const PRICE_INPUTS = [
   'serviceId',
@@ -46,38 +46,12 @@ export const PRICE_INPUTS = [
   'documentCount',
 ];
 
-export const toReference = (number) => `${REFERENCE_PREFIX}${String(number).padStart(6, '0')}`;
-
-/** Accepts "GWL-000042", "gwl-42" or "42". */
-export function parseReference(text) {
-  const match = /^(?:gwl-?)?0*(\d{1,9})$/i.exec(text);
-  return match ? Number(match[1]) : null;
-}
-
-const withReference = (application) => ({
+export const withReference = (application) => ({
   ...application,
   reference: toReference(application.number),
 });
 
-const listFilter = ({ status, parentId }) => ({
-  archivedAt: status === 'archived' ? { not: null } : null,
-  ...(status && status !== 'archived' && { status }),
-  ...(parentId && { serviceId: parentId }),
-});
-const window = (page) => ({ skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE });
-
 // --- Enquiries ---
-
-export async function listEnquiries(query) {
-  const { q, page } = query;
-  const where = {
-    ...listFilter(query),
-    ...(q && {
-      OR: ['name', 'email', 'phone', 'reference'].map((key) => ({ [key]: { contains: q } })),
-    }),
-  };
-  return toPage(await repository.listEnquiries({ where, ...window(page) }), page);
-}
 
 export const invalid = (details) =>
   new AppError(422, 'VALIDATION_ERROR', 'Validation failed', details);
@@ -116,10 +90,26 @@ export async function priceFor(input) {
   };
 }
 
-export const priceText = ({ quote, total }) => {
-  if (!quote) return '';
-  return total === null ? 'To be confirmed' : `${quote.currency} ${quote.total}`;
-};
+/**
+ * The price of an order with the extra charges of options chosen in the application form. When staff
+ * revised the quote, their amounts stay and only those charges are added.
+ */
+export async function priceWithExtras({ quote, pricingSnapshot }, input) {
+  const full = await priceFor(input);
+  if (!quote.isRevised) return full;
+  const quoted = await priceFor({ ...input, formAnswers: null });
+  // Without a price that can be calculated, staff have to set it again.
+  if (!full.total || !quoted.total || full.currency !== quote.currency) {
+    return { ...full, total: null, quote: { ...quote, total: null } };
+  }
+  const known = new Set(quoted.quote.lines.map(({ name }) => name));
+  const extras = full.quote.lines.filter(({ name }) => !known.has(name));
+  const lines = [...quote.lines, ...extras];
+  return {
+    ...revisedPrice(toRevisedQuote({ ...quote, lines }, quote), pricingSnapshot),
+    processingOptionId: full.processingOptionId,
+  };
+}
 
 /** Saves a question. */
 export async function submitEnquiry({ website, service: slug, ...input }) {
@@ -127,8 +117,15 @@ export async function submitEnquiry({ website, service: slug, ...input }) {
 
   const serviceId = slug ? (await findPublicService(slug)).id : null;
   const data = { ...(await completeOrigin(input)), serviceId };
-  const enquiry = await repository.createEnquiry(data);
+  const enquiry = await withNewReference(() =>
+    repository.createEnquiry({
+      ...data,
+      reference: newReference('GWE'),
+      statusKey: 'ENQUIRY_RECEIVED',
+    }),
+  );
   const values = {
+    reference: enquiry.reference,
     ...data,
     service: enquiry.service?.name ?? 'Not chosen',
     documents: data.documentCount,
@@ -148,33 +145,7 @@ async function findOpenEnquiry(id) {
   return enquiry;
 }
 
-export async function setEnquiryStatus(id, status) {
-  await findOpenEnquiry(id);
-  return repository.updateEnquiry(id, { status });
-}
-
-const archivedData = (isArchived) => ({ archivedAt: isArchived ? new Date() : null });
-
-export const setEnquiryArchived = (id, isArchived) =>
-  repository.updateEnquiry(id, archivedData(isArchived));
-
 // --- Applications ---
-
-export async function listApplications(query) {
-  const { q, page } = query;
-  const number = parseReference(q);
-  const where = {
-    ...listFilter(query),
-    ...(q && {
-      OR: [
-        ...['customerName', 'email', 'phone'].map((key) => ({ [key]: { contains: q } })),
-        ...(number ? [{ number }] : []),
-      ],
-    }),
-  };
-  const result = toPage(await repository.listApplications({ where, ...window(page) }), page);
-  return { ...result, items: result.items.map(withReference) };
-}
 
 export async function getApplication(id) {
   const application = await repository.findApplication(id);
@@ -248,18 +219,6 @@ async function validAnswers(input, previous, { hasFixedPrice = false, hasForm = 
   return [...saved, ...before.filter(({ fieldId }) => !asked.has(fieldId))];
 }
 
-const emailValues = (application, note = '') => ({
-  name: application.customerName,
-  email: application.email,
-  phone: application.phone,
-  reference: toReference(application.number),
-  service: application.service.name,
-  documents: application.documentCount,
-  price: priceText(application),
-  status: STATUS_NAMES[application.status],
-  note,
-});
-
 async function withPlaces(input) {
   await checkDelivery(input);
   return completeOrigin(input);
@@ -283,10 +242,12 @@ export async function createApplication(
     : await validAnswers(placed, enquiry?.answers, { hasFixedPrice: !userId });
   const input = { ...placed, answers };
   const hasQuote = Boolean(form.formVersionId ? enquiry?.quote : enquiry?.total);
-  const isQuoted = hasQuote &&
-    !hasExtras(form.formAnswers, input.answers) &&
-    hasSameChoices(enquiry, input);
-  const price = isQuoted ? quotedPrice(enquiry) : await priceFor({ ...input, ...form });
+  const isQuoted = hasQuote && hasSameChoices(enquiry, input);
+  let price;
+  if (!isQuoted) price = await priceFor({ ...input, ...form });
+  else if (hasExtras(form.formAnswers, input.answers)) {
+    price = await priceWithExtras(enquiry, { ...input, ...form });
+  } else price = quotedPrice(enquiry);
   if (expectedTotal !== undefined && (price.quote.total ?? null) !== expectedTotal) {
     throw new AppError(409, 'PRICE_CHANGED', 'The price has changed. Check it and send again.');
   }
@@ -304,7 +265,7 @@ export async function createApplication(
   return withReference(application);
 }
 
-async function findEditableApplication(id) {
+export async function findEditableApplication(id) {
   const application = await getApplication(id);
   if (application.archivedAt) {
     throw new AppError(409, 'ARCHIVED', 'Restore this from the archive before changing it');
@@ -312,7 +273,21 @@ async function findEditableApplication(id) {
   return application;
 }
 
-export async function updateApplication(id, values) {
+/** The new price of an application, when it is not the same any more. */
+const priceEvents = (before, after, event) =>
+  priceText(before) === priceText(after)
+    ? []
+    : [
+        {
+          ...event,
+          type: 'QUOTE_REVISED',
+          note: 'The price was worked out again, because your choices were changed.',
+          details: { before: before.quote, after: after.quote },
+          isShared: true,
+        },
+      ];
+
+export async function updateApplication(id, values, userId) {
   const current = await findEditableApplication(id);
   const placed = await withPlaces(values);
   const input = {
@@ -329,10 +304,18 @@ export async function updateApplication(id, values) {
     ...(!hasSameChoices(current, input) &&
       (await priceFor({ ...input, formAnswers: current.formAnswers }))),
   };
-  const application = await repository.updateApplication(id, {
-    ...data,
-    labels: await labelsFor(data, current),
-  });
+  const event = { actor: 'STAFF', createdById: userId };
+  const application = await repository.updateApplication(
+    id,
+    { ...data, labels: await labelsFor(data, current) },
+    (after) => {
+      const changes = changesBetween(current, after);
+      return [
+        ...(changes.length > 0 ? [{ ...event, type: 'EDITED', details: { changes } }] : []),
+        ...priceEvents(current, after, event),
+      ];
+    },
+  );
   return withReference(application);
 }
 
@@ -371,7 +354,7 @@ export async function uploadApplicationFile(id, { formVersionId, fieldId }, file
   return saveFile(file, field, { applicationId: id });
 }
 
-export async function saveForm(id, { formVersionId, answers }) {
+export async function saveForm(id, { formVersionId, answers }, userId) {
   const application = await findEditableApplication(id);
   const version = await findVersionFor(application, formVersionId);
   const previous = application.formAnswers ?? [];
@@ -385,29 +368,19 @@ export async function saveForm(id, { formVersionId, answers }) {
     pricedOptionIds(saved).toSorted(),
     pricedOptionIds(previous).toSorted(),
   );
+  const price = hasSamePrice ? {} : await priceFor({ ...application, formAnswers: saved });
+  const changes = changesInAnswers(previous, saved);
+  const event = { actor: 'STAFF', createdById: userId };
   await saveApplicationForm(
     id,
-    {
-      formVersionId,
-      formAnswers: saved,
-      ...applicationDetails(saved, previous),
-      ...(!hasSamePrice && (await priceFor({ ...application, formAnswers: saved }))),
-    },
+    { formVersionId, formAnswers: saved, ...applicationDetails(saved, previous), ...price },
     fileIdsIn(saved),
+    [
+      ...(changes.length > 0 ? [{ ...event, type: 'EDITED', details: { changes } }] : []),
+      ...(hasSamePrice ? [] : priceEvents(application, price, event)),
+    ],
   );
   return getApplication(id);
 }
 
 export const getApplicationFile = findDownload;
-
-export async function addEvent(id, { status, note }, userId) {
-  await findEditableApplication(id);
-  await repository.addApplicationEvent(id, { status, note, createdById: userId });
-  const application = await getApplication(id);
-  notify('APPLICATION_UPDATED', application.email, emailValues(application, note ?? ''));
-  return application;
-}
-
-export async function setApplicationArchived(id, isArchived) {
-  return withReference(await repository.updateApplication(id, archivedData(isArchived)));
-}

@@ -15,8 +15,12 @@ import * as repository from './legalization.repository.js';
  * How closely a row was made for a place. The service itself is 0, then the issuing country, the
  * issuing state, the issuing city, the destination, and last the destination and issuing place
  * together. Only pages of the page editor can be made for a city.
+ * Some records also belong to a category, or to neither: a service counts more than its category, and
+ * that counts more than any place.
  */
-export const closeness = ({ countryId, originCountryId, stateId, cityId }) =>
+export const closeness = ({ serviceId, categoryId, countryId, originCountryId, stateId, cityId }) =>
+  (serviceId ? 32 : 0) +
+  (categoryId ? 16 : 0) +
   (countryId ? 8 : 0) + (cityId ? 4 : 0) + (stateId ? 2 : 0) + (originCountryId ? 1 : 0);
 
 /** Most specific first. All rows must already match the customer's choices. */
@@ -26,6 +30,15 @@ export const byCloseness = (rows) => rows.toSorted((a, b) => closeness(b) - clos
 export function pickClosest(rows) {
   const best = Math.max(...rows.map(closeness));
   return rows.filter((row) => closeness(row) === best);
+}
+
+/**
+ * The same for records that can also belong to a category. categoryIds: the category of the service
+ * and those above it, closest first.
+ */
+export function pickForPage(rows, categoryIds = []) {
+  const nearest = categoryIds.find((id) => rows.some(({ categoryId }) => categoryId === id));
+  return pickClosest(rows.filter(({ categoryId }) => !categoryId || categoryId === nearest));
 }
 
 /** Identifies a place in unique indexes, because MySQL ignores NULL in those. */

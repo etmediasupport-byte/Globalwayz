@@ -16,7 +16,6 @@ const toPublicUser = ({ id, email, role }) => ({ id, email, role });
 export const hashPassword = (password) => bcrypt.hash(password, BCRYPT_ROUNDS);
 
 export async function login({ email, password }) {
-  const secret = getSessionSecret();
   const user = await authRepository.findUserByEmail(email);
   const matches = await bcrypt.compare(password, user?.passwordHash ?? (await decoyHash));
 
@@ -24,9 +23,12 @@ export async function login({ email, password }) {
     throw new AppError(401, 'INVALID_CREDENTIALS', 'The email or password is incorrect');
   }
 
-  await authRepository.recordLogin(user.id);
+  return startSession(user);
+}
 
-  const token = jwt.sign({ version: user.sessionVersion }, secret, {
+export async function startSession(user) {
+  await authRepository.recordLogin(user.id);
+  const token = jwt.sign({ version: user.sessionVersion }, getSessionSecret(), {
     algorithm: ALGORITHM,
     subject: user.id,
     expiresIn: `${SESSION_HOURS}h`,
@@ -36,6 +38,12 @@ export async function login({ email, password }) {
 
 /** Returns the signed-in user, or null if the session is missing, invalid or revoked. */
 export async function getSessionUser(token) {
+  const user = await findSessionUser(token);
+  return user && toPublicUser(user);
+}
+
+/** The same with every column, for use on the server only. */
+export async function findSessionUser(token) {
   if (!token) return null;
 
   let payload;
@@ -48,5 +56,5 @@ export async function getSessionUser(token) {
 
   const user = await authRepository.findUserById(payload.sub);
   if (!user?.isActive || user.sessionVersion !== payload.version) return null;
-  return toPublicUser(user);
+  return user;
 }

@@ -8,7 +8,7 @@ export const fillTemplate = (template, values) =>
   );
 
 /** Emails to your own team, whose address is part of the setting. */
-const TO_TEAM = ['ENQUIRY_TEAM', 'APPLICATION_TEAM'];
+const TO_TEAM = ['ENQUIRY_TEAM', 'APPLICATION_TEAM', 'CUSTOMER_NEWS'];
 export const isToTeam = (event) => TO_TEAM.includes(event);
 
 /** Whether customers can be told to expect the email. */
