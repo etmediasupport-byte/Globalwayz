@@ -2,20 +2,51 @@
 @import '@fontsource-variable/red-hat-display/wght.css';
 @import '@fontsource-variable/red-hat-text/wght.css';
 @import '@fontsource-variable/red-hat-mono/wght.css';
+@import './assets/styles/richContent.css';
+@import './assets/styles/editor.css';
 
 /*
  * Brand colours. Sky blue, accent and teal are too light for text on white:
  * use them for fills, lines and icons, with primary-coloured text on top.
  */
 :root {
-  --primary: #06234b;
-  --secondary: #005b9f;
   --sky-blue: #009de0;
   --accent: #00b9bd;
   --teal: #00c4b3;
-  --background: #ffffff;
 
   --brand-gradient: linear-gradient(135deg, #06234b, #009de0, #00c4b3);
+}
+
+:root,
+.on-light {
+  --primary: #06234b;
+  --secondary: #005b9f;
+  --background: #ffffff;
+}
+
+/* Sections with a dark background. Use text-background, not text-white, on bg-primary inside them. */
+.on-dark {
+  --primary: #ffffff;
+  --secondary: #8fd6ff;
+  --background: #06234b;
+}
+
+/* The page editor's own styles read these. Their colours follow the two classes above. */
+.on-light,
+.on-dark {
+  --color-muted: color-mix(in srgb, var(--primary) 76%, var(--background));
+  --color-line: color-mix(in srgb, var(--primary) 16%, var(--background));
+  --color-mist: color-mix(in srgb, var(--sky-blue) 8%, var(--background));
+}
+
+/* A colour or picture chosen in the page builder: only the strongest text is sure to be readable. */
+.on-color {
+  --secondary: var(--primary);
+  --color-muted: var(--primary);
+}
+
+.on-color .text-muted:not(.on-light:not(.on-color) *) {
+  color: var(--primary);
 }
 
 @theme inline {

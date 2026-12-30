@@ -11,11 +11,48 @@ import {
   setItemArchived,
 } from '../../../services/legalizationService.js';
 import { formatDateTime } from '../../../utils/dates.js';
+import { formatMoney } from '../../../utils/money.js';
 import { issuedIn } from '../../../utils/places.js';
+import { translationText } from '../../../utils/pricing.js';
 import { ApplicationForm } from './ApplicationForm.jsx';
+import { SavedQuote } from './SavedQuote.jsx';
 import { StatusBadge } from './StatusBadge.jsx';
 import { ARCHIVED, ENQUIRY_STATUSES } from './statuses.js';
 import { LEGALIZATION_KEY, useChange, useReferences } from './useLegalization.js';
+
+function aboutText({ kind, total, currency }) {
+  if (kind !== 'QUOTE') return 'Question';
+  return total === null ? 'Custom quote' : `Quote of ${formatMoney(total, currency)}`;
+}
+
+function EnquiryDetails({ enquiry }) {
+  const isQuote = enquiry.kind === 'QUOTE';
+  return (
+    <>
+      <DetailList
+        rows={[
+          ['Name', enquiry.name],
+          ['Email', enquiry.email],
+          ['Phone', enquiry.phone],
+          ['Service', enquiry.service?.name],
+          ['Used in', enquiry.country?.name],
+          ['Issued in', issuedIn(enquiry)],
+          ...(isQuote
+            ? [
+                ['Visa category', enquiry.visaCategory?.name],
+                ['Documents', enquiry.documentCount],
+                ['Speed', enquiry.processingOption?.name],
+                ['Translation', translationText(enquiry)],
+              ]
+            : []),
+          ['Message', enquiry.message],
+          ['Received', formatDateTime(enquiry.createdAt)],
+        ]}
+      />
+      {isQuote && <SavedQuote quote={enquiry.quote} snapshot={enquiry.pricingSnapshot} />}
+    </>
+  );
+}
 
 export function Enquiries() {
   const references = useReferences();
@@ -28,6 +65,7 @@ export function Enquiries() {
     { label: 'Name', render: (row) => row.name },
     { label: 'Email', render: (row) => row.email },
     { label: 'Service', render: (row) => row.service?.name ?? 'Not chosen' },
+    { label: 'About', render: aboutText },
     { label: 'Received', render: (row) => formatDateTime(row.createdAt) },
     {
       label: 'Status',
@@ -94,18 +132,7 @@ export function Enquiries() {
       />
       {open?.mode === 'view' && (
         <Modal title="Enquiry" onClose={close}>
-          <DetailList
-            rows={[
-              ['Name', open.row.name],
-              ['Email', open.row.email],
-              ['Phone', open.row.phone],
-              ['Service', open.row.service?.name],
-              ['Used in', open.row.country?.name],
-              ['Issued in', issuedIn(open.row)],
-              ['Message', open.row.message],
-              ['Received', formatDateTime(open.row.createdAt)],
-            ]}
-          />
+          <EnquiryDetails enquiry={open.row} />
         </Modal>
       )}
       {open?.mode === 'convert' && <ApplicationForm enquiry={open.row} onClose={close} />}

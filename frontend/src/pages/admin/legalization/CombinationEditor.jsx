@@ -3,10 +3,12 @@ import { ArrowLeft, CopyPlus, ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button.jsx';
+import { ButtonLink } from '../../../components/ui/ButtonLink.jsx';
 import { LoadError } from '../../../components/ui/LoadError.jsx';
 import { ToggleButton } from '../../../components/ui/ToggleButton.jsx';
 import { PATHS } from '../../../constants/paths.js';
 import { copyContent, getContentLevels, getItem } from '../../../services/legalizationService.js';
+import { pageEditorPath } from '../../../utils/pageTarget.js';
 import { appliesTo, closeness, isSamePlace } from '../../../utils/places.js';
 import { ResourceManager } from './ResourceManager.jsx';
 import { LEGALIZATION_RESOURCES } from './resources.js';
@@ -19,11 +21,11 @@ const TABS = [
     label: 'Hero content',
     note: 'Each part that is left empty comes from the next wider level, and last from the service.',
   },
-  { id: 'prices', label: 'Pricing', note: 'The price of the most specific level is used.' },
+  { id: 'prices', label: 'Pricing', note: 'The rule of the most specific level that fits is used. Test it in the pricing simulator.' },
   {
     id: 'processing-times',
     label: 'Processing time',
-    note: 'A time replaces the wider one with the same name. Other times stay available.',
+    note: 'A change replaces the wider one for the same processing option. Other options stay as they are.',
   },
   { id: 'documents', label: 'Required documents', note: REPLACES },
   {
@@ -178,7 +180,7 @@ export function CombinationEditor({ id }) {
         {row ? nameOf(row) : 'Combination'}
       </h1>
       {row && (
-        <p className="mt-2 mb-6">
+        <p className="mt-2 mb-4">
           {row.hiddenBecause ? (
             <>
               <strong>Not on the website.</strong> {row.hiddenBecause}.
@@ -195,6 +197,15 @@ export function CombinationEditor({ id }) {
             </a>
           )}
         </p>
+      )}
+      {row && (
+        <ButtonLink
+          variant="outline"
+          className="mb-6 bg-white"
+          to={pageEditorPath({ ...placeOf(row), kind: 'SERVICE', serviceId: row.serviceId, cityId: row.cityId })}
+        >
+          Edit the page
+        </ButtonLink>
       )}
       {error && (
         <LoadError

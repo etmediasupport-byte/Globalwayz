@@ -1,9 +1,27 @@
 import { createElement } from 'react';
 import { CountryFlag } from '../../../components/legalization/CountryFlag.jsx';
 import { SERVICE_TYPES, serviceTypeName } from '../../../constants/serviceTypes.js';
+import {
+  CHARGE_PER,
+  CHARGE_TYPES,
+  CURRENCIES,
+  DISCOUNT_BASES,
+  DISCOUNT_KINDS,
+  PER_PAGE,
+  PRICE_MODES,
+} from '../../../constants/pricing.js';
 import { formatDays } from '../../../utils/dates.js';
 import { formatMoney } from '../../../utils/money.js';
 import { combinationPath, issuedIn } from '../../../utils/places.js';
+import {
+  chargeText,
+  datesText,
+  discountText,
+  priceSummary,
+  quantityText,
+  scopeText,
+  taxText,
+} from '../../../utils/pricing.js';
 
 // Values match the enums in backend/prisma/schema.prisma.
 const SECTION_TYPES = [
@@ -105,6 +123,69 @@ const PLACE_FILTERS = [
   { name: 'countryId', label: 'Used in', options: 'countries', noneLabel: 'Any destination' },
   { name: 'stateId', label: 'Issued in', options: 'states', noneLabel: 'Any state' },
 ];
+const CURRENCY = {
+  name: 'currency',
+  label: 'Currency',
+  kind: 'select',
+  options: CURRENCIES,
+  initial: 'INR',
+};
+const isFixedPrice = ({ mode }) => mode === 'FIXED';
+const DECIMAL = { inputMode: 'decimal' };
+const NEW_CHARGE = { type: 'SERVICE', name: '', amount: '', per: 'DOCUMENT', isTaxable: true };
+
+/** The amounts of a pricing rule. */
+const CHARGE_FIELDS = [
+  { ...CURRENCY, showIf: isFixedPrice },
+  {
+    name: 'charges',
+    label: 'Charges',
+    kind: 'rows',
+    rowName: 'Charge',
+    newRow: NEW_CHARGE,
+    initial: [NEW_CHARGE],
+    showIf: isFixedPrice,
+    toText: chargeText,
+    hint: 'Add as many as you need. A translation fee is charged only when the customer wants a translation. A processing or translation fee here replaces the standard charge of that option.',
+    columns: [
+      { name: 'type', label: 'Type', kind: 'select', options: CHARGE_TYPES },
+      { name: 'amount', label: 'Amount', placeholder: '1500', ...DECIMAL },
+      { name: 'per', label: 'Charged', kind: 'select', options: [...CHARGE_PER, PER_PAGE] },
+      { name: 'name', label: 'Name for customers', placeholder: 'Same as the type' },
+      { name: 'isTaxable', label: 'Add tax to this charge', kind: 'checkbox' },
+    ],
+  },
+  {
+    name: 'discounts',
+    label: 'Discounts',
+    kind: 'rows',
+    rowName: 'Discount',
+    newRow: { name: '', kind: 'PERCENT', value: '', appliesTo: 'SERVICE', quantityMin: '1' },
+    showIf: isFixedPrice,
+    toText: discountText,
+    columns: [
+      { name: 'name', label: 'Name for customers', placeholder: 'Bulk discount' },
+      { name: 'quantityMin', label: 'From how many documents', inputMode: 'numeric' },
+      { name: 'kind', label: 'Kind', kind: 'select', options: DISCOUNT_KINDS },
+      { name: 'value', label: 'Percentage or amount', ...DECIMAL },
+      { name: 'appliesTo', label: 'Taken off', kind: 'select', options: DISCOUNT_BASES, isWide: true },
+    ],
+  },
+  {
+    name: 'taxes',
+    label: 'Taxes',
+    kind: 'rows',
+    rowName: 'Tax',
+    newRow: { name: 'GST', rate: '' },
+    showIf: isFixedPrice,
+    toText: taxText,
+    hint: 'Added after discounts, only to charges that are marked for tax.',
+    columns: [
+      { name: 'name', label: 'Name for customers' },
+      { name: 'rate', label: 'Percentage', placeholder: '18', ...DECIMAL },
+    ],
+  },
+];
 const SLUG = {
   name: 'slug',
   label: 'Web address',
@@ -145,6 +226,7 @@ const sectionFields = (types) => [
  * isParent:  a column left out when only one service is shown.
  * isPlace:   a column left out when only one place is shown.
  * hasContentPage: items open the content of their combination, CombinationEditor.jsx.
+ * pageTarget: what the page editor opens for an item (utils/pageTarget.js).
  * isContent: the item is published or a draft, instead of active or inactive.
  * isFixed:   items can be edited but not added, duplicated or archived.
  */
@@ -154,6 +236,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     singular: 'service',
     hasPublish: true,
     hasEditor: true,
+    pageTarget: ({ id }) => ({ kind: 'SERVICE', serviceId: id }),
     intro:
       'Customers see a service only when it is both published and active. To publish several at once, tick them first.',
     filter: { label: 'Category', options: 'categories' },
@@ -295,27 +378,90 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     ],
   },
   prices: {
-    label: 'Prices',
-    singular: 'price',
+    label: 'Pricing rules',
+    singular: 'pricing rule',
+    hasPublish: true,
     extraFilters: PLACE_FILTERS,
-    hasSearch: false,
     intro:
-      'When several prices match a customer’s choices, the most specific one is used. A price for any destination and any issuing place is the general price.',
+      'Customers get the most specific rule that fits: first by destination, then issuing state, issuing country and processing option. A rule for any place and any option is the standard price. Without a rule, customers can request a custom quote. Test drafts in the simulator before you publish them.',
     filter: { label: 'Service', options: 'services' },
     columns: [
+      { label: 'Rule', render: (row) => row.name ?? row.service.name },
       { label: 'Service', render: (row) => row.service.name, isParent: true },
-      ...PLACE_COLUMNS,
-      { label: 'Service fee', render: (row) => formatMoney(row.serviceFee) },
-      { label: 'Government fee', render: (row) => formatMoney(row.governmentFee) },
+      {
+        label: 'Applies to',
+        render: (row) =>
+          scopeText({
+            destination: row.country?.name,
+            originCountry: row.originCountry?.name,
+            state: row.state?.name,
+            processingOption: row.processingOption?.name,
+          }),
+      },
+      {
+        label: 'Documents and days',
+        render: (row) =>
+          [quantityText(row), datesText(row)].map((text) =>
+            createElement('span', { key: text, className: 'block' }, text),
+          ),
+      },
+      { label: 'Before tax', render: priceSummary },
     ],
     fields: [
+      {
+        name: 'name',
+        label: 'Rule name',
+        optional: true,
+        hint: 'Only you see this.',
+      },
       service(),
       ...PLACE_FIELDS,
-      { name: 'serviceFee', label: 'Service fee (₹)', inputMode: 'decimal' },
-      { name: 'governmentFee', label: 'Government fee (₹)', inputMode: 'decimal', initial: '0' },
+      {
+        name: 'processingOptionId',
+        label: 'Processing option',
+        kind: 'select',
+        options: 'processingOptions',
+        emptyLabel: 'Any option',
+        filterOption: (option, { processingOptionId }) => isUsable(option, processingOptionId),
+      },
+      { name: 'quantityHeading', label: 'When it is used', kind: 'heading' },
+      {
+        name: 'quantityMin',
+        label: 'Smallest number of documents',
+        inputMode: 'numeric',
+        initial: 1,
+      },
+      {
+        name: 'quantityMax',
+        label: 'Largest number of documents',
+        inputMode: 'numeric',
+        optional: true,
+        hint: 'Leave empty for no limit.',
+      },
+      { name: 'startsOn', label: 'First day', inputType: 'date', optional: true },
+      { name: 'endsOn', label: 'Last day', inputType: 'date', optional: true },
+      { name: 'priceHeading', label: 'Price', kind: 'heading' },
+      {
+        name: 'mode',
+        label: 'Kind of price',
+        kind: 'select',
+        options: PRICE_MODES,
+        initial: 'FIXED',
+        hint: 'With Request Custom Quote, customers see no price and send you their choices.',
+      },
+      ...CHARGE_FIELDS,
+      { name: 'statusHeading', label: 'Status', kind: 'heading' },
+      {
+        name: 'isPublished',
+        label: 'Published',
+        kind: 'checkbox',
+        hint: 'When this is off, the rule is a draft that only the simulator uses.',
+      },
       ACTIVE,
     ],
-    nameOf: (row) => `the ${row.service.name} price`,
+    copyNote:
+      'The copy starts as an inactive draft. Tick Active to test it in the simulator.',
+    nameOf: (row) => row.name ?? `the ${row.service.name} rule`,
   },
   sections: {
     label: 'Detailed content',
@@ -469,6 +615,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
   countries: {
     label: 'Countries',
     singular: 'country',
+    pageTarget: ({ id }) => ({ kind: 'COUNTRY', countryId: id }),
     intro:
       'Customers can choose only active countries, both as the destination and as the issuing country. The page content describes the country as a destination.',
     columns: [
@@ -514,6 +661,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
   states: {
     label: 'States',
     singular: 'state',
+    pageTarget: ({ id }) => ({ kind: 'STATE', stateId: id }),
     filter: { label: 'Country', options: 'countries' },
     columns: [
       { label: 'Name', render: (row) => row.name },
@@ -529,6 +677,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
   cities: {
     label: 'Cities',
     singular: 'city',
+    pageTarget: ({ id }) => ({ kind: 'CITY', cityId: id }),
     filter: { label: 'State', options: 'states' },
     columns: [
       { label: 'Name', render: (row) => row.name },
@@ -601,30 +750,120 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
         .join(', '),
     pathOf: (row) => `${row.service.slug}/${combinationPath(row)}`,
   },
-  'processing-times': {
-    label: 'Processing times',
-    singular: 'processing time',
-    extraFilters: PLACE_FILTERS,
+  'processing-options': {
+    label: 'Processing options',
+    singular: 'processing option',
     intro:
-      'Customers choose a speed when they check the price. A time set for a more specific place replaces the wider time with the same name.',
-    filter: { label: 'Service', options: 'services' },
+      'The speeds customers can choose from, such as Normal, Express, Urgent and Super Express. Each has a standard time and extra charge. Change them for one service or place under “Changes by service”.',
     columns: [
       { label: 'Name', render: (row) => row.name },
-      { label: 'Service', render: (row) => row.service.name, isParent: true },
-      ...PLACE_COLUMNS,
       { label: 'Time', render: (row) => formatDays(row.daysMin, row.daysMax) },
-      { label: 'Extra fee', render: (row) => formatMoney(row.extraFee) },
+      {
+        label: 'Extra charge',
+        render: (row) =>
+          Number(row.extraFee)
+            ? `${formatMoney(row.extraFee, row.currency)} ${row.extraFeePer === 'DOCUMENT' ? 'per document' : 'per application'}`
+            : 'None',
+      },
+      {
+        label: 'Offered',
+        render: (row) => (row.isForAllServices ? 'All services' : 'Chosen services'),
+      },
     ],
     fields: [
-      { ...NAME, hint: 'For example Standard or Express.' },
-      service(),
-      ...PLACE_FIELDS,
+      { ...NAME, hint: 'For example Normal, Express, Urgent or Super Express.' },
+      {
+        name: 'description',
+        label: 'Description',
+        kind: 'textarea',
+        optional: true,
+        hint: 'Shown to customers when they choose this option.',
+      },
       { name: 'daysMin', label: 'Fastest, in days', inputMode: 'numeric' },
       { name: 'daysMax', label: 'Slowest, in days', inputMode: 'numeric' },
-      { name: 'extraFee', label: 'Extra fee (₹)', inputMode: 'decimal', initial: '0' },
+      {
+        name: 'extraFee',
+        label: 'Extra charge',
+        inputMode: 'decimal',
+        initial: '0',
+        hint: 'Added to the price, unless the pricing rule has its own processing fee.',
+      },
+      {
+        name: 'extraFeePer',
+        label: 'Charged',
+        kind: 'select',
+        options: CHARGE_PER,
+        initial: 'APPLICATION',
+      },
+      CURRENCY,
+      {
+        name: 'isForAllServices',
+        label: 'Offer this for every service',
+        kind: 'checkbox',
+        initial: true,
+        hint: 'When this is off, only services that add it under “Changes by service” offer it.',
+      },
       ORDER,
       ACTIVE,
     ],
+  },
+  'processing-times': {
+    label: 'Changes by service',
+    singular: 'change',
+    extraFilters: PLACE_FILTERS,
+    hasSearch: false,
+    intro:
+      'Changes the time, extra charge or availability of a processing option for one service or place. The most specific change is used.',
+    filter: { label: 'Service', options: 'services' },
+    columns: [
+      { label: 'Option', render: (row) => row.processingOption.name },
+      { label: 'Service', render: (row) => row.service.name, isParent: true },
+      ...PLACE_COLUMNS,
+      { label: 'Offered', render: (row) => (row.isAvailable ? 'Yes' : 'No') },
+      {
+        label: 'Time',
+        render: (row) =>
+          row.daysMin === null ? 'Standard' : formatDays(row.daysMin, row.daysMax),
+      },
+      {
+        label: 'Extra charge',
+        render: (row) =>
+          row.extraFee === null
+            ? 'Standard'
+            : formatMoney(row.extraFee, row.processingOption.currency),
+      },
+    ],
+    fields: [
+      {
+        name: 'processingOptionId',
+        label: 'Processing option',
+        kind: 'select',
+        options: 'processingOptions',
+        filterOption: (option, { processingOptionId }) => isUsable(option, processingOptionId),
+      },
+      service(),
+      ...PLACE_FIELDS,
+      {
+        name: 'isAvailable',
+        label: 'Offer this option here',
+        kind: 'checkbox',
+        initial: true,
+      },
+      ...[
+        ['daysMin', 'Fastest, in days', 'numeric'],
+        ['daysMax', 'Slowest, in days', 'numeric'],
+        ['extraFee', 'Extra charge', 'decimal'],
+      ].map(([name, label, inputMode]) => ({
+        name,
+        label,
+        inputMode,
+        optional: true,
+        hint: 'Leave empty to keep the standard of the option.',
+        showIf: ({ isAvailable }) => isAvailable,
+      })),
+      ACTIVE,
+    ],
+    nameOf: (row) => `${row.processingOption.name} for ${row.service.name}`,
   },
   'visa-categories': {
     label: 'Visa categories',
@@ -647,12 +886,18 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     columns: [
       { label: 'From', render: (row) => row.sourceLanguage },
       { label: 'To', render: (row) => row.targetLanguage },
-      { label: 'Price per page', render: (row) => formatMoney(row.pricePerPage) },
+      { label: 'Price per page', render: (row) => formatMoney(row.pricePerPage, row.currency) },
     ],
     fields: [
       { name: 'sourceLanguage', label: 'From language' },
       { name: 'targetLanguage', label: 'To language', onCopy: 'clear' },
-      { name: 'pricePerPage', label: 'Price per page (₹)', inputMode: 'decimal' },
+      {
+        name: 'pricePerPage',
+        label: 'Price per page',
+        inputMode: 'decimal',
+        hint: 'Used unless the pricing rule has its own translation fee.',
+      },
+      CURRENCY,
       ORDER,
       ACTIVE,
     ],
@@ -724,7 +969,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
         name: 'body',
         label: 'Message',
         kind: 'textarea',
-        hint: 'Words in double curly brackets are filled in for each email. Enquiries: {{name}}, {{email}}, {{phone}}, {{service}}, {{message}}. Applications: {{name}}, {{reference}}, {{service}}, {{status}}, {{note}}.',
+        hint: 'Words in double curly brackets are filled in for each email. Enquiries: {{name}}, {{email}}, {{phone}}, {{service}}, {{documents}}, {{price}}, {{message}}. Applications: {{name}}, {{reference}}, {{service}}, {{documents}}, {{price}}, {{status}}, {{note}}.',
       },
       ACTIVE,
     ],

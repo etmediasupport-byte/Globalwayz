@@ -13,10 +13,11 @@ import * as repository from './legalization.repository.js';
 
 /**
  * How closely a row was made for a place. The service itself is 0, then the issuing country, the
- * issuing state, the destination, and last the destination and issuing place together.
+ * issuing state, the issuing city, the destination, and last the destination and issuing place
+ * together. Only pages of the page editor can be made for a city.
  */
-const closeness = ({ countryId, originCountryId, stateId }) =>
-  (countryId ? 4 : 0) + (stateId ? 2 : 0) + (originCountryId ? 1 : 0);
+export const closeness = ({ countryId, originCountryId, stateId, cityId }) =>
+  (countryId ? 8 : 0) + (cityId ? 4 : 0) + (stateId ? 2 : 0) + (originCountryId ? 1 : 0);
 
 /** Most specific first. All rows must already match the customer's choices. */
 export const byCloseness = (rows) => rows.toSorted((a, b) => closeness(b) - closeness(a));

@@ -20,7 +20,8 @@ const COLUMNS = [
   { label: 'Customer', render: (row) => row.customerName },
   { label: 'Service', render: (row) => row.service.name },
   { label: 'Used in', render: (row) => row.country?.name ?? 'Not chosen' },
-  { label: 'Total', render: (row) => (row.total === null ? 'Not priced' : formatMoney(row.total)) },
+  { label: 'Total', render: (row) =>
+      row.total === null ? 'Custom quote' : formatMoney(row.total, row.currency) },
   { label: 'Received', render: (row) => formatDateTime(row.createdAt) },
   {
     label: 'Status',

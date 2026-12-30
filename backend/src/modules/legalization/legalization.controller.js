@@ -1,6 +1,6 @@
 import { isEmailConfigured } from '../../integrations/email/mailer.js';
 import * as combinations from './legalization.combinations.js';
-import { calculateQuote } from './legalization.pricing.js';
+import { calculateQuote, simulatePrice } from './legalization.pricing.js';
 import * as service from './legalization.service.js';
 
 // --- Admin ---
@@ -85,6 +85,10 @@ export async function statistics(req, res) {
 
 export async function formFields(req, res) {
   res.json({ success: true, fields: await service.getFormFields() });
+}
+
+export async function simulation(req, res) {
+  res.json({ success: true, simulation: await simulatePrice(req.validated.query) });
 }
 
 /** Also prices services that are not published yet. */

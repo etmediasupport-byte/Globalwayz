@@ -8,6 +8,7 @@ import {
   GlobeLock,
   Pencil,
   Layers,
+  NotebookPen,
   Plus,
   ToggleLeft,
   ToggleRight,
@@ -29,6 +30,7 @@ import { LoadError } from '../../../components/ui/LoadError.jsx';
 import * as legalizationService from '../../../services/legalizationService.js';
 import { imageUrl } from '../../../utils/images.js';
 import { formatDateTime } from '../../../utils/dates.js';
+import { pageEditorPath } from '../../../utils/pageTarget.js';
 import { BulkMapping } from './BulkMapping.jsx';
 import { copyOf } from './copyOf.js';
 import { LEGALIZATION_KEY, useChange, useReferences, useRefresh } from './useLegalization.js';
@@ -43,7 +45,7 @@ const RECORD_WORDS = {
 
 const TITLES = { add: 'Add', copy: 'Duplicate', edit: 'Edit', view: 'View' };
 
-function displayValue({ kind, name, noneLabel }, value, options) {
+function displayValue({ kind, name, noneLabel, toText }, value, options) {
   if (kind === 'checkbox') return value ? 'Yes' : 'No';
   if (kind === 'image') {
     return value && <img src={imageUrl(value)} alt="" className="max-h-32 rounded-lg" />;
@@ -56,6 +58,7 @@ function displayValue({ kind, name, noneLabel }, value, options) {
       .map((option) => option.fullName ?? option.name)
       .join(', ');
   }
+  if (kind === 'rows') return value.map(toText).join('\n');
   if (kind === 'items') {
     return value.map(({ title, text }) => (text ? `${title}: ${text}` : title)).join('\n');
   }
@@ -82,7 +85,7 @@ const bulkActions = ({ hasPublish, isContent }) => [
  */
 export function ResourceManager({ name, resource, scope = {} }) {
   const { label, singular, intro, hasSearch, hasPublish, hasEditor, copyNote } = resource;
-  const { hasContentPage, hasBulkAdd } = resource;
+  const { hasContentPage, hasBulkAdd, pageTarget } = resource;
   const { serviceId } = scope;
   const isOneLevel = 'countryId' in scope;
   const filter = serviceId ? null : resource.filter;
@@ -227,7 +230,9 @@ export function ResourceManager({ name, resource, scope = {} }) {
           () => status.mutate({ row, message: row.isActive ? words.off : words.on }),
         )}
         {hasContentPage && button('Content of', FileText, () => openContent(row))}
-        {!hasContentPage && button('View', Eye, show('view'))}
+        {pageTarget &&
+          button('Edit the page of', NotebookPen, () => navigate(pageEditorPath(pageTarget(row))))}
+        {!hasContentPage && !hasEditor && button('View', Eye, show('view'))}
         {button('Edit', Pencil, hasEditor ? () => openEditor(row.id) : show('edit'))}
         {!isFixed && button(
             'Duplicate',

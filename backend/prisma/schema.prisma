@@ -29,6 +29,7 @@ model User {
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
   legalizationEvents LegalizationApplicationEvent[]
+  pageRevisions      CmsPageRevision[]
 
   @@map("users")
 }
@@ -74,6 +75,7 @@ model Country {
   fields          LegalizationField[]          @relation("FieldDestination")
   enquiries       LegalizationEnquiry[]        @relation("EnquiryDestination")
   applications    LegalizationApplication[]    @relation("ApplicationDestination")
+  pages           CmsPage[]                    @relation("PageCountry")
 
   // As the origin, where the document was issued.
   originServices        LegalizationService[]        @relation("ServiceOriginCountries")
@@ -89,6 +91,7 @@ model Country {
   originFields          LegalizationField[]          @relation("FieldOrigin")
   originEnquiries       LegalizationEnquiry[]        @relation("EnquiryOrigin")
   originApplications    LegalizationApplication[]    @relation("ApplicationOrigin")
+  originPages           CmsPage[]                    @relation("PageOrigin")
 
   // Where the finished document is sent.
   deliveries LegalizationApplication[] @relation("ApplicationDeliveryCountry")
@@ -132,6 +135,7 @@ model State {
   fields          LegalizationField[]
   enquiries       LegalizationEnquiry[]
   applications    LegalizationApplication[]    @relation("ApplicationOriginState")
+  pages           CmsPage[]
 
   // Where the finished document is sent.
   deliveries LegalizationApplication[] @relation("ApplicationDeliveryState")
@@ -162,6 +166,8 @@ model City {
   services     LegalizationService[]
   mappings     LegalizationServiceMapping[]
   applications LegalizationApplication[]
+  enquiries    LegalizationEnquiry[]
+  pages        CmsPage[]
 
   @@unique([stateId, name])
   @@map("cities")
@@ -242,6 +248,7 @@ model LegalizationService {
   seo             LegalizationSeo[]
   enquiries       LegalizationEnquiry[]
   applications    LegalizationApplication[]
+  pages           CmsPage[]
 
   @@index([isActive, isPublished, sortOrder])
   @@map("legalization_services")
@@ -261,6 +268,7 @@ model LegalizationVisaCategory {
 
   mappings     LegalizationServiceMapping[]
   applications LegalizationApplication[]
+  enquiries    LegalizationEnquiry[]
 
   @@map("legalization_visa_categories")
 }
@@ -299,60 +307,117 @@ model LegalizationServiceMapping {
   @@map("legalization_service_mappings")
 }
 
-/// A price for a service. The most specific place wins.
-model LegalizationPrice {
-  id              String              @id @default(uuid()) @db.Char(36)
-  serviceId       String              @map("service_id") @db.Char(36)
-  service         LegalizationService @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  /// The destination, where the document will be used. Empty means any.
-  countryId       String?             @map("country_id") @db.Char(36)
-  country         Country?            @relation("PriceDestination", fields: [countryId], references: [id], onDelete: Restrict)
-  /// The place that issued the document. Empty means any. A state always comes with its country.
-  originCountryId String?             @map("origin_country_id") @db.Char(36)
-  originCountry   Country?            @relation("PriceOrigin", fields: [originCountryId], references: [id], onDelete: Restrict)
-  stateId         String?             @map("state_id") @db.Char(36)
-  state           State?              @relation(fields: [stateId], references: [id], onDelete: Restrict)
-  scopeKey        String              @map("scope_key") @db.VarChar(120)
-  serviceFee      Decimal             @map("service_fee") @db.Decimal(10, 2)
-  governmentFee   Decimal             @default(0) @map("government_fee") @db.Decimal(10, 2)
-  isActive        Boolean             @default(true) @map("is_active")
-  /// Archived items are always inactive.
-  archivedAt      DateTime?           @map("archived_at")
-  createdAt       DateTime            @default(now()) @map("created_at")
-  updatedAt       DateTime            @updatedAt @map("updated_at")
+enum LegalizationPriceMode {
+  FIXED
+  /// Customers ask for a price instead of seeing one.
+  CUSTOM_QUOTE
+}
 
-  @@unique([serviceId, scopeKey])
+/// A pricing rule. The rule for the most specific place and processing option wins. Two rules that
+/// customers can see never apply to the same choices, number of documents and day.
+model LegalizationPrice {
+  id                 String                        @id @default(uuid()) @db.Char(36)
+  /// Only for the dashboard. Customers never see it.
+  name               String?                       @db.VarChar(120)
+  serviceId          String                        @map("service_id") @db.Char(36)
+  service            LegalizationService           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  /// The destination, where the document will be used. Empty means any.
+  countryId          String?                       @map("country_id") @db.Char(36)
+  country            Country?                      @relation("PriceDestination", fields: [countryId], references: [id], onDelete: Restrict)
+  /// The place that issued the document. Empty means any. A state always comes with its country.
+  originCountryId    String?                       @map("origin_country_id") @db.Char(36)
+  originCountry      Country?                      @relation("PriceOrigin", fields: [originCountryId], references: [id], onDelete: Restrict)
+  stateId            String?                       @map("state_id") @db.Char(36)
+  state              State?                        @relation(fields: [stateId], references: [id], onDelete: Restrict)
+  /// Empty means any speed.
+  processingOptionId String?                       @map("processing_option_id") @db.Char(36)
+  processingOption   LegalizationProcessingOption? @relation(fields: [processingOptionId], references: [id], onDelete: Restrict)
+  mode               LegalizationPriceMode         @default(FIXED)
+  currency           String                        @default("INR") @db.Char(3)
+  /// The number of documents this is for. An empty maximum means no limit.
+  quantityMin        Int                           @default(1) @map("quantity_min")
+  quantityMax        Int?                          @map("quantity_max")
+  /// The first and last day this is used, both included. Empty means no limit.
+  startsOn           DateTime?                     @map("starts_on") @db.Date
+  endsOn             DateTime?                     @map("ends_on") @db.Date
+  /// [{ type, name, amount, per, isTaxable }], see CHARGE_TYPES in legalization.pricing.js.
+  charges            Json
+  /// [{ name, kind, value, appliesTo, quantityMin }]
+  discounts          Json
+  /// [{ name, rate }], added to everything taxable that is left after the discounts.
+  taxes              Json
+  isPublished        Boolean                       @default(false) @map("is_published")
+  isActive           Boolean                       @default(true) @map("is_active")
+  /// Archived items are always inactive.
+  archivedAt         DateTime?                     @map("archived_at")
+  createdAt          DateTime                      @default(now()) @map("created_at")
+  updatedAt          DateTime                      @updatedAt @map("updated_at")
+
+  @@index([serviceId, countryId])
   @@map("legalization_prices")
 }
 
-/// A speed the customer can choose. For each name, the most specific place wins.
-model LegalizationProcessingTime {
-  id              String              @id @default(uuid()) @db.Char(36)
-  name            String              @db.VarChar(80)
-  serviceId       String              @map("service_id") @db.Char(36)
-  service         LegalizationService @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  /// The destination, where the document will be used. Empty means any.
-  countryId       String?             @map("country_id") @db.Char(36)
-  country         Country?            @relation("ProcessingTimeDestination", fields: [countryId], references: [id], onDelete: Restrict)
-  /// The place that issued the document. Empty means any. A state always comes with its country.
-  originCountryId String?             @map("origin_country_id") @db.Char(36)
-  originCountry   Country?            @relation("ProcessingTimeOrigin", fields: [originCountryId], references: [id], onDelete: Restrict)
-  stateId         String?             @map("state_id") @db.Char(36)
-  state           State?              @relation(fields: [stateId], references: [id], onDelete: Restrict)
-  scopeKey        String              @map("scope_key") @db.VarChar(120)
-  daysMin         Int                 @map("days_min")
-  daysMax         Int                 @map("days_max")
-  extraFee        Decimal             @default(0) @map("extra_fee") @db.Decimal(10, 2)
-  isActive        Boolean             @default(true) @map("is_active")
+enum LegalizationChargePer {
+  DOCUMENT
+  APPLICATION
+}
+
+/// A speed such as Normal or Express, the same for every service.
+model LegalizationProcessingOption {
+  id               String                @id @default(uuid()) @db.Char(36)
+  name             String                @unique @db.VarChar(80)
+  description      String?               @db.VarChar(500)
+  daysMin          Int                   @map("days_min")
+  daysMax          Int                   @map("days_max")
+  /// The extra charge, unless a pricing rule has its own.
+  extraFee         Decimal               @default(0) @map("extra_fee") @db.Decimal(10, 2)
+  extraFeePer      LegalizationChargePer @default(APPLICATION) @map("extra_fee_per")
+  currency         String                @default("INR") @db.Char(3)
+  /// When false, only the services and places that have their own time for it offer it.
+  isForAllServices Boolean               @default(true) @map("is_for_all_services")
+  isActive         Boolean               @default(true) @map("is_active")
   /// Archived items are always inactive.
-  archivedAt      DateTime?           @map("archived_at")
-  sortOrder       Int                 @default(0) @map("sort_order")
-  createdAt       DateTime            @default(now()) @map("created_at")
-  updatedAt       DateTime            @updatedAt @map("updated_at")
+  archivedAt       DateTime?             @map("archived_at")
+  sortOrder        Int                   @default(0) @map("sort_order")
+  createdAt        DateTime              @default(now()) @map("created_at")
+  updatedAt        DateTime              @updatedAt @map("updated_at")
 
+  times        LegalizationProcessingTime[]
+  prices       LegalizationPrice[]
   applications LegalizationApplication[]
+  enquiries    LegalizationEnquiry[]
 
-  @@unique([serviceId, scopeKey, name])
+  @@map("legalization_processing_options")
+}
+
+/// Changes a processing option for one service or place. The most specific place wins.
+model LegalizationProcessingTime {
+  id                 String                       @id @default(uuid()) @db.Char(36)
+  processingOptionId String                       @map("processing_option_id") @db.Char(36)
+  processingOption   LegalizationProcessingOption @relation(fields: [processingOptionId], references: [id], onDelete: Restrict)
+  serviceId          String                       @map("service_id") @db.Char(36)
+  service            LegalizationService          @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  /// The destination, where the document will be used. Empty means any.
+  countryId          String?                      @map("country_id") @db.Char(36)
+  country            Country?                     @relation("ProcessingTimeDestination", fields: [countryId], references: [id], onDelete: Restrict)
+  /// The place that issued the document. Empty means any. A state always comes with its country.
+  originCountryId    String?                      @map("origin_country_id") @db.Char(36)
+  originCountry      Country?                     @relation("ProcessingTimeOrigin", fields: [originCountryId], references: [id], onDelete: Restrict)
+  stateId            String?                      @map("state_id") @db.Char(36)
+  state              State?                       @relation(fields: [stateId], references: [id], onDelete: Restrict)
+  scopeKey           String                       @map("scope_key") @db.VarChar(120)
+  isAvailable        Boolean                      @default(true) @map("is_available")
+  /// Empty parts are the same as in the processing option.
+  daysMin            Int?                         @map("days_min")
+  daysMax            Int?                         @map("days_max")
+  extraFee           Decimal?                     @map("extra_fee") @db.Decimal(10, 2)
+  isActive           Boolean                      @default(true) @map("is_active")
+  /// Archived items are always inactive.
+  archivedAt         DateTime?                    @map("archived_at")
+  createdAt          DateTime                     @default(now()) @map("created_at")
+  updatedAt          DateTime                     @updatedAt @map("updated_at")
+
+  @@unique([serviceId, scopeKey, processingOptionId])
   @@map("legalization_processing_times")
 }
 
@@ -360,7 +425,9 @@ model LegalizationTranslationOption {
   id             String    @id @default(uuid()) @db.Char(36)
   sourceLanguage String    @map("source_language") @db.VarChar(60)
   targetLanguage String    @map("target_language") @db.VarChar(60)
+  /// Used unless a pricing rule has its own translation fee.
   pricePerPage   Decimal   @map("price_per_page") @db.Decimal(10, 2)
+  currency       String    @default("INR") @db.Char(3)
   isActive       Boolean   @default(true) @map("is_active")
   /// Archived items are always inactive.
   archivedAt     DateTime? @map("archived_at")
@@ -369,6 +436,7 @@ model LegalizationTranslationOption {
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
   applications LegalizationApplication[]
+  enquiries    LegalizationEnquiry[]
 
   @@unique([sourceLanguage, targetLanguage])
   @@map("legalization_translation_options")
@@ -651,27 +719,49 @@ enum LegalizationEnquiryStatus {
   CLOSED
 }
 
-/// A question sent from the website.
+enum LegalizationEnquiryKind {
+  QUESTION
+  /// Sent from the price calculator, with the choices and the price.
+  QUOTE
+}
+
+/// A question or a request for a quote, sent from the website.
 model LegalizationEnquiry {
-  id              String                    @id @default(uuid()) @db.Char(36)
-  name            String                    @db.VarChar(120)
-  email           String                    @db.VarChar(191)
-  phone           String?                   @db.VarChar(30)
-  message         String                    @db.Text
-  serviceId       String?                   @map("service_id") @db.Char(36)
-  service         LegalizationService?      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  id                  String                         @id @default(uuid()) @db.Char(36)
+  name                String                         @db.VarChar(120)
+  email               String                         @db.VarChar(191)
+  phone               String?                        @db.VarChar(30)
+  message             String                         @db.Text
+  serviceId           String?                        @map("service_id") @db.Char(36)
+  service             LegalizationService?           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   /// The destination, where the document will be used.
-  countryId       String?                   @map("country_id") @db.Char(36)
-  country         Country?                  @relation("EnquiryDestination", fields: [countryId], references: [id], onDelete: Restrict)
+  countryId           String?                        @map("country_id") @db.Char(36)
+  country             Country?                       @relation("EnquiryDestination", fields: [countryId], references: [id], onDelete: Restrict)
   /// The place that issued the document. A state always comes with its country.
-  originCountryId String?                   @map("origin_country_id") @db.Char(36)
-  originCountry   Country?                  @relation("EnquiryOrigin", fields: [originCountryId], references: [id], onDelete: Restrict)
-  stateId         String?                   @map("state_id") @db.Char(36)
-  state           State?                    @relation(fields: [stateId], references: [id], onDelete: Restrict)
-  status          LegalizationEnquiryStatus @default(NEW)
-  archivedAt      DateTime?                 @map("archived_at")
-  createdAt       DateTime                  @default(now()) @map("created_at")
-  updatedAt       DateTime                  @updatedAt @map("updated_at")
+  originCountryId     String?                        @map("origin_country_id") @db.Char(36)
+  originCountry       Country?                       @relation("EnquiryOrigin", fields: [originCountryId], references: [id], onDelete: Restrict)
+  stateId             String?                        @map("state_id") @db.Char(36)
+  state               State?                         @relation(fields: [stateId], references: [id], onDelete: Restrict)
+  kind                LegalizationEnquiryKind        @default(QUESTION)
+  cityId              String?                        @map("city_id") @db.Char(36)
+  city                City?                          @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  visaCategoryId      String?                        @map("visa_category_id") @db.Char(36)
+  visaCategory        LegalizationVisaCategory?      @relation(fields: [visaCategoryId], references: [id], onDelete: Restrict)
+  processingOptionId  String?                        @map("processing_option_id") @db.Char(36)
+  processingOption    LegalizationProcessingOption?  @relation(fields: [processingOptionId], references: [id], onDelete: Restrict)
+  translationOptionId String?                        @map("translation_option_id") @db.Char(36)
+  translationOption   LegalizationTranslationOption? @relation(fields: [translationOptionId], references: [id], onDelete: Restrict)
+  translationPages    Int                            @default(0) @map("translation_pages")
+  documentCount       Int                            @default(1) @map("document_count")
+  /// The price the customer was given, worked out by the server. See LegalizationApplication.
+  quote               Json?
+  pricingSnapshot     Json?                          @map("pricing_snapshot")
+  total               Decimal?                       @db.Decimal(16, 2)
+  currency            String?                        @db.Char(3)
+  status              LegalizationEnquiryStatus      @default(NEW)
+  archivedAt          DateTime?                      @map("archived_at")
+  createdAt           DateTime                       @default(now()) @map("created_at")
+  updatedAt           DateTime                       @updatedAt @map("updated_at")
 
   application LegalizationApplication?
 
@@ -715,16 +805,20 @@ model LegalizationApplication {
   deliveryAddress     String?                        @map("delivery_address") @db.VarChar(500)
   visaCategoryId      String?                        @map("visa_category_id") @db.Char(36)
   visaCategory        LegalizationVisaCategory?      @relation(fields: [visaCategoryId], references: [id], onDelete: Restrict)
-  processingTimeId    String?                        @map("processing_time_id") @db.Char(36)
-  processingTime      LegalizationProcessingTime?    @relation(fields: [processingTimeId], references: [id], onDelete: Restrict)
+  processingOptionId  String?                        @map("processing_option_id") @db.Char(36)
+  processingOption    LegalizationProcessingOption?  @relation(fields: [processingOptionId], references: [id], onDelete: Restrict)
   translationOptionId String?                        @map("translation_option_id") @db.Char(36)
   translationOption   LegalizationTranslationOption? @relation(fields: [translationOptionId], references: [id], onDelete: Restrict)
   translationPages    Int                            @default(0) @map("translation_pages")
+  documentCount       Int                            @default(1) @map("document_count")
   /// [{ fieldId, label, type, value }], copied so later form changes do not alter it.
   answers             Json
-  /// The price when the choices were last saved, or null when no price was set.
+  /// The full breakdown when the choices were last saved. Its total is null when a custom quote is needed.
   quote               Json?
-  total               Decimal?                       @db.Decimal(12, 2)
+  /// The pricing rule and options behind the quote, copied so later changes do not alter it.
+  pricingSnapshot     Json?                          @map("pricing_snapshot")
+  total               Decimal?                       @db.Decimal(16, 2)
+  currency            String?                        @db.Char(3)
   status              LegalizationApplicationStatus  @default(PENDING)
   archivedAt          DateTime?                      @map("archived_at")
   createdAt           DateTime                       @default(now()) @map("created_at")
@@ -750,4 +844,75 @@ model LegalizationApplicationEvent {
 
   @@index([applicationId, createdAt])
   @@map("legalization_application_events")
+}
+
+enum CmsPageKind {
+  /// A service, everywhere or for one place.
+  SERVICE
+  COUNTRY
+  STATE
+  CITY
+}
+
+/// The sections of a page, made in the page builder. The draft and the published version are kept apart, so changes
+/// stay private until they are published. It is part of its owner, so it is deleted with it.
+model CmsPage {
+  id                String               @id @default(uuid()) @db.Char(36)
+  kind              CmsPageKind
+  /// The kind and all ids joined, because MySQL unique indexes ignore rows containing NULL.
+  targetKey         String               @unique @map("target_key") @db.VarChar(191)
+  serviceId         String?              @map("service_id") @db.Char(36)
+  service           LegalizationService? @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  /// The country itself, or the destination of a service.
+  countryId         String?              @map("country_id") @db.Char(36)
+  country           Country?             @relation("PageCountry", fields: [countryId], references: [id], onDelete: Cascade)
+  /// For a service, the place that issued the document. Empty means any.
+  originCountryId   String?              @map("origin_country_id") @db.Char(36)
+  originCountry     Country?             @relation("PageOrigin", fields: [originCountryId], references: [id], onDelete: Cascade)
+  stateId           String?              @map("state_id") @db.Char(36)
+  state             State?               @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  cityId            String?              @map("city_id") @db.Char(36)
+  city              City?                @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  /// The sections of the page, checked by the server. See cms.sections.js.
+  draftDocument     Json                 @map("draft_document")
+  /// Goes up with every change, so two people cannot overwrite each other unnoticed.
+  version           Int                  @default(1)
+  /// What customers see. Empty when the page is not published.
+  publishedDocument Json?                @map("published_document")
+  publishedVersion  Int?                 @map("published_version")
+  publishedAt       DateTime?            @map("published_at")
+  createdAt         DateTime             @default(now()) @map("created_at")
+  updatedAt         DateTime             @updatedAt @map("updated_at")
+
+  revisions CmsPageRevision[]
+
+  @@index([kind, serviceId])
+  @@index([updatedAt])
+  @@map("cms_pages")
+}
+
+enum CmsRevisionEvent {
+  AUTOSAVED
+  SAVED
+  IMPORTED
+  COPIED
+  RESTORED
+  PUBLISHED
+}
+
+/// An earlier version of a page. Rows are never changed.
+model CmsPageRevision {
+  id        String           @id @default(uuid()) @db.Char(36)
+  pageId    String           @map("page_id") @db.Char(36)
+  page      CmsPage          @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  event     CmsRevisionEvent
+  /// The version of the page it was made from.
+  version   Int
+  document  Json
+  userId    String?          @map("user_id") @db.Char(36)
+  user      User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  @@index([pageId, createdAt])
+  @@map("cms_page_revisions")
 }

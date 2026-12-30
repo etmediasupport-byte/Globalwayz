@@ -35,8 +35,10 @@ export async function getLegalizationPlace(kind, slug, { signal } = {}) {
   return data.place;
 }
 
+/** Resolves to the saved quote when values.kind is QUOTE. */
 export async function sendEnquiry(values) {
-  await apiClient.post('/legalization/enquiries', values);
+  const { data } = await apiClient.post('/legalization/enquiries', values);
+  return data.quote;
 }
 
 // --- Admin: resource is a key of LEGALIZATION_RESOURCES, or "applications" or "enquiries" ---
@@ -131,6 +133,12 @@ export async function getAdminQuote(serviceId, choices, { signal } = {}) {
     signal,
   });
   return data.quote;
+}
+
+/** What customers pay now (live), and what they would pay if the drafts were published. */
+export async function simulatePrice(params, { signal } = {}) {
+  const { data } = await apiClient.get(`${ADMIN}/prices/simulation`, { params, signal });
+  return data.simulation;
 }
 
 export const getApplication = (id, options) => getItem('applications', id, options);

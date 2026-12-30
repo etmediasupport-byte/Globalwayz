@@ -1,12 +1,8 @@
-import { ImageUp, LoaderCircle, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useController } from 'react-hook-form';
-import { SERVICE_ICONS } from '../../constants/serviceIcons.js';
-import { uploadImage } from '../../services/legalizationService.js';
-import { imageUrl } from '../../utils/images.js';
-import { ServiceIcon } from '../legalization/ServiceIcon.jsx';
-import { Button } from '../ui/Button.jsx';
 import { CONTROL } from './controlStyles.js';
+import { IconChoice } from './IconChoice.jsx';
+import { ImageUpload } from './ImageUpload.jsx';
 
 const SEARCH_FROM = 10;
 
@@ -132,97 +128,18 @@ export function TreePicker({ field, options, control, error }) {
 
 export function IconPicker({ field, control }) {
   const { field: input } = useController({ name: field.name, control });
-  return (
-    <fieldset>
-      <legend className="mb-1.5 font-semibold">{field.label}</legend>
-      <div className="flex flex-wrap gap-1.5">
-        {Object.keys(SERVICE_ICONS).map((name) => (
-          <label
-            key={name}
-            title={name}
-            className="flex size-11 cursor-pointer items-center justify-center rounded-lg border border-line has-checked:border-primary has-checked:bg-primary has-checked:text-white has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-secondary"
-          >
-            <input
-              type="radio"
-              name={field.name}
-              aria-label={name.replaceAll('-', ' ')}
-              checked={input.value === name}
-              onChange={() => input.onChange(name)}
-              className="sr-only"
-            />
-            <ServiceIcon name={name} />
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
+  return <IconChoice label={field.label} value={input.value} onChange={input.onChange} />;
 }
 
 export function ImagePicker({ field, control, error }) {
-  const id = useId();
   const { field: input } = useController({ name: field.name, control });
-  const [isUploading, setIsUploading] = useState(false);
-  const [problem, setProblem] = useState('');
-
-  const upload = async (event) => {
-    const [file] = event.target.files;
-    event.target.value = ''; // Lets the same file be chosen again.
-    if (!file) return;
-    setProblem('');
-    setIsUploading(true);
-    try {
-      input.onChange(await uploadImage(file));
-    } catch (uploadError) {
-      setProblem(uploadError.message);
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
-  const Icon = isUploading ? LoaderCircle : ImageUp;
-  const message = problem || error?.message;
   return (
-    <div>
-      <p className="mb-1.5 font-semibold">
-        {field.label} <span className="font-normal text-muted">(optional)</span>
-      </p>
-      {input.value && (
-        <img
-          src={imageUrl(input.value)}
-          alt={`Current ${field.label.toLowerCase()}`}
-          className="mb-3 max-h-40 rounded-lg border border-line"
-        />
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <label
-          htmlFor={id}
-          className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-primary/50 px-4 font-semibold hover:bg-mist has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-secondary"
-        >
-          <Icon aria-hidden="true" className={`size-5 ${isUploading ? 'animate-spin' : ''}`} />
-          {isUploading ? 'Uploading…' : input.value ? 'Replace image' : 'Upload image'}
-          <input
-            id={id}
-            type="file"
-            aria-label={field.label}
-            accept="image/jpeg,image/png,image/webp"
-            disabled={isUploading}
-            onChange={upload}
-            className="sr-only"
-          />
-        </label>
-        {input.value && (
-          <Button variant="outline" onClick={() => input.onChange('')}>
-            <Trash2 aria-hidden="true" className="size-5" />
-            Remove
-          </Button>
-        )}
-      </div>
-      <p className="mt-1.5 text-sm text-muted">{field.hint}</p>
-      {message && (
-        <p role="alert" className="mt-1.5 text-sm font-medium text-red-700">
-          {message}
-        </p>
-      )}
-    </div>
+    <ImageUpload
+      label={field.label}
+      hint={field.hint}
+      value={input.value}
+      onChange={input.onChange}
+      error={error}
+    />
   );
 }

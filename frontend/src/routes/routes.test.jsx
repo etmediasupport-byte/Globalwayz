@@ -46,6 +46,28 @@ const DEGREE = {
   showInNav: true,
 };
 
+const section = (type, extra) => ({
+  id: type,
+  type,
+  title: '',
+  subtitle: '',
+  description: '',
+  icon: '',
+  images: [],
+  buttons: [],
+  background: { style: 'none' },
+  items: [],
+  text: null,
+  showsRecords: true,
+  showsCalculator: true,
+  showsForm: true,
+  ...extra,
+});
+const STANDARD = [
+  'hero', 'overview', 'related', 'eligibility', 'documents', 'steps', 'timeline', 'faqs', 'reviews',
+  'contact',
+].map((type) => section(type));
+
 const SERVICE_PAGE = {
   ...DEGREE,
   hero: { title: DEGREE.name, summary: DEGREE.summary, description: null, image: null },
@@ -62,6 +84,8 @@ const SERVICE_PAGE = {
   translationOptions: [],
   ...NO_CONTENT,
   fields: [],
+  pageSections: STANDARD,
+  quote: { isOffered: true, processingOptions: [], total: null },
 };
 
 function renderAt(path, role, auth) {
@@ -207,26 +231,50 @@ describe('routes', () => {
     });
     legalizationService.getLegalizationQuote.mockImplementation(async (slug, { stateId }) => ({
       isOffered: true,
-      processingTimeId: 't1',
-      processingTimes: [{ id: 't1', name: 'Standard', daysMin: 3, daysMax: 5, extraFee: '0.00' }],
+      processingOptionId: 't1',
+      processingOptions: [{ id: 't1', name: 'Standard', daysMin: 3, daysMax: 5, total: null }],
       ...(stateId === 'k1'
         ? {
-            serviceFee: '1500.00',
-            governmentFee: '50.50',
-            speedFee: '0.00',
-            translationFee: '0.00',
+            currency: 'INR',
+            lines: [
+              { name: 'Service fee', per: 'DOCUMENT', quantity: 2, amount: '1500.00' },
+              { name: 'Courier', per: 'APPLICATION', quantity: 1, amount: '0.00' },
+            ],
+            subtotal: '1500.00',
+            discounts: [{ name: 'Welcome', amount: '100.00' }],
+            taxes: [{ name: 'GST', rate: '18', amount: '150.50' }],
             total: '1550.50',
           }
         : { total: null }),
     }));
+    legalizationService.sendEnquiry.mockResolvedValue({ total: '1600.00', currency: 'INR' });
     renderAt('/legalization/degree-certificate');
-    expect(await screen.findByText('Price on request for these choices.')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Request Custom Quote' })).toBeTruthy();
+    expect(screen.queryByText('₹0')).toBeNull();
     expect(screen.getByText('Passport copy')).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('State that issued it'), { target: { value: 'k1' } });
     expect(await screen.findByText('₹1,550.50')).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Standard, 3 to 5 days' })).toBeTruthy();
+    expect(screen.getByText('Service fee for 2 documents')).toBeTruthy();
+    expect(screen.getByText('−₹100')).toBeTruthy();
+    expect(screen.getByText('GST (18%)')).toBeTruthy();
+    expect(screen.queryByText('Courier')).toBeNull();
     expect(screen.getByLabelText('4 out of 5')).toBeTruthy();
+
+    // Only the choices are sent. The price that is shown afterwards comes from the server.
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with this price' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/We saved your price of ₹1,600/)).toBeTruthy();
+    const [sent] = legalizationService.sendEnquiry.mock.lastCall;
+    expect(sent).toMatchObject({
+      kind: 'QUOTE',
+      service: 'degree-certificate',
+      stateId: 'k1',
+      processingOptionId: 't1',
+      documentCount: '1',
+    });
+    expect(sent).not.toHaveProperty('total');
 
     fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ravi' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send question' }));
@@ -255,7 +303,7 @@ describe('routes', () => {
     });
     legalizationService.getLegalizationQuote.mockResolvedValue({
       isOffered: true,
-      processingTimes: [],
+      processingOptions: [],
       total: null,
     });
     renderAt('/legalization/degree-certificate/uae/india/kerala');
@@ -289,6 +337,9 @@ describe('routes', () => {
       country: { name: 'India' },
       services: [DEGREE],
       meta: { title: 'T' },
+      kind,
+      choices: { countryId: 'u' },
+      pageSections: STANDARD,
     });
     renderAt(path);
     expect(await heading('The place')).toBeTruthy();

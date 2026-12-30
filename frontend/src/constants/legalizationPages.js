@@ -10,10 +10,18 @@ export const LEGALIZATION_PAGES = Object.freeze([
   { path: 'countries', label: 'Countries', tabs: ['countries'] },
   { path: 'states-and-cities', label: 'States and Cities', tabs: ['states', 'cities'] },
   { path: 'service-mapping', label: 'Service Mapping', tabs: ['mappings'] },
-  { path: 'page-content', label: 'Page Content Management', tabs: ['heroes', 'sections', 'steps'] },
+  {
+    path: 'page-content',
+    label: 'Page Content Management',
+    tabs: ['pages', 'heroes', 'sections', 'steps'],
+  },
   { path: 'required-documents', label: 'Required Documents', tabs: ['documents'] },
-  { path: 'pricing', label: 'Pricing and Cost Calculator', tabs: ['prices', 'calculator'] },
-  { path: 'processing-time', label: 'Processing Time', tabs: ['processing-times'] },
+  { path: 'pricing', label: 'Pricing Rules and Simulator', tabs: ['prices', 'simulator'] },
+  {
+    path: 'processing-time',
+    label: 'Processing Time',
+    tabs: ['processing-options', 'processing-times'],
+  },
   { path: 'visa-categories', label: 'Visa Categories', tabs: ['visa-categories'] },
   { path: 'translations', label: 'Translation Options', tabs: ['translations'] },
   {

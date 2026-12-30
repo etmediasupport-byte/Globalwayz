@@ -1,4 +1,5 @@
 import { getPrisma } from '../../config/database.js';
+import { AppError } from '../../utils/AppError.js';
 
 const ACTIVE = { isActive: true };
 const BY_ORDER = [{ sortOrder: 'asc' }, { name: 'asc' }];
@@ -22,14 +23,48 @@ export async function findItem({ model }, id) {
   return prisma[model].findUnique({ where: { id } });
 }
 
-export async function createItem({ model, include }, data) {
+/**
+ * Runs change(db), which returns [the result, the ids it changed]. When the resource has conflicts,
+ * the change is undone if it causes one. The services stay locked until then, so two people saving
+ * at the same time cannot cause one either.
+ */
+async function withoutConflict({ model, conflict }, findServiceIds, change) {
   const prisma = await getPrisma();
-  return prisma[model].create({ data, include });
+  if (!conflict) return (await change(prisma))[0];
+
+  // Always locked in the same order, so that two changes never wait for each other.
+  const serviceIds = [...new Set(await findServiceIds(prisma))].sort();
+  return prisma.$transaction(async (tx) => {
+    for (const id of serviceIds) {
+      await tx.$queryRaw`SELECT id FROM legalization_services WHERE id = ${id} FOR UPDATE`;
+    }
+    const [result, ids] = await change(tx);
+    const rows = await tx[model].findMany({ where: { serviceId: { in: serviceIds }, ...ACTIVE } });
+    const problem = conflict.find(rows, ids);
+    if (problem) throw new AppError(409, 'CONFLICT', conflict.describe(problem));
+    return result;
+  });
 }
 
-export async function updateItem({ model, include }, id, data) {
-  const prisma = await getPrisma();
-  return prisma[model].update({ where: { id }, data, include });
+const serviceIdsOf = (model, where) => async (prisma) =>
+  (await prisma[model].findMany({ where, select: { serviceId: true } })).map(
+    ({ serviceId }) => serviceId,
+  );
+
+export async function createItem(resource, data) {
+  return withoutConflict(resource, () => [data.serviceId], async (db) => {
+    const item = await db[resource.model].create({ data, include: resource.include });
+    return [item, [item.id]];
+  });
+}
+
+export async function updateItem(resource, id, data) {
+  const { model, include } = resource;
+  const findServiceIds = data.serviceId ? () => [data.serviceId] : serviceIdsOf(model, { id });
+  return withoutConflict(resource, findServiceIds, async (db) => [
+    await db[model].update({ where: { id }, data, include }),
+    [id],
+  ]);
 }
 
 export async function deleteItem({ model }, id) {
@@ -37,10 +72,13 @@ export async function deleteItem({ model }, id) {
   await prisma[model].delete({ where: { id } });
 }
 
-export async function updateItems({ model }, where, data) {
-  const prisma = await getPrisma();
-  const { count } = await prisma[model].updateMany({ where, data });
-  return count;
+/** where: must select the items by { id: { in: [...] } } */
+export async function updateItems(resource, where, data) {
+  const { model } = resource;
+  return withoutConflict(resource, serviceIdsOf(model, where), async (db) => {
+    const { count } = await db[model].updateMany({ where, data });
+    return [count, where.id.in];
+  });
 }
 
 export async function findSlugsLike({ model }, start) {
@@ -68,7 +106,7 @@ export async function findReferences() {
     cities,
     visaCategories,
     optionLists,
-    processingTimes,
+    processingOptions,
     translationOptions,
   ] = await Promise.all([
     prisma.legalizationService.findMany(tree),
@@ -78,15 +116,23 @@ export async function findReferences() {
     prisma.city.findMany({ ...byName, select: { ...byName.select, stateId: true } }),
     prisma.legalizationVisaCategory.findMany(byName),
     prisma.legalizationOptionList.findMany(byName),
-    prisma.legalizationProcessingTime.findMany({
-      ...byName,
+    prisma.legalizationProcessingOption.findMany({
       select: {
         ...byName.select,
-        serviceId: true,
-        countryId: true,
-        originCountryId: true,
-        stateId: true,
+        isForAllServices: true,
+        // Where a service or place changes it, so that forms offer only what is available.
+        times: {
+          where: ACTIVE,
+          select: {
+            isAvailable: true,
+            serviceId: true,
+            countryId: true,
+            originCountryId: true,
+            stateId: true,
+          },
+        },
       },
+      orderBy: BY_ORDER,
     }),
     prisma.legalizationTranslationOption.findMany({
       select: { id: true, sourceLanguage: true, targetLanguage: true, archivedAt: true },
@@ -101,7 +147,7 @@ export async function findReferences() {
     cities,
     visaCategories,
     optionLists,
-    processingTimes,
+    processingOptions,
     translationOptions,
   };
 }
@@ -250,11 +296,30 @@ export async function findCity(id) {
   return prisma.city.findUnique({ where: { id }, select: { id: true, stateId: true } });
 }
 
-export async function findMatchingPrices(serviceId, choices) {
+const NAME = { select: { name: true } };
+
+/** withDrafts: every rule that is not archived, also those customers cannot see. */
+export async function findMatchingPrices(serviceId, choices, { withDrafts = false } = {}) {
   const prisma = await getPrisma();
   return prisma.legalizationPrice.findMany({
-    where: { ...ACTIVE, serviceId, ...forPlace(choices) },
+    where: {
+      ...(withDrafts ? { archivedAt: null } : { ...ACTIVE, isPublished: true }),
+      serviceId,
+      ...forPlace(choices),
+    },
+    include: {
+      service: NAME,
+      country: NAME,
+      originCountry: NAME,
+      state: NAME,
+      processingOption: NAME,
+    },
   });
+}
+
+export async function findActiveProcessingOptions() {
+  const prisma = await getPrisma();
+  return prisma.legalizationProcessingOption.findMany({ where: ACTIVE, orderBy: BY_ORDER });
 }
 
 export async function findMatchingProcessingTimes(serviceId, choices) {
@@ -381,6 +446,20 @@ export async function findPlaces({ destination, originCountry, state, city }) {
   return { country, originCountry: origin, state: originState, city: originCity };
 }
 
+/** The same places by id, whether or not they are active. For previews in the dashboard. */
+export async function findPlacesById({ countryId, originCountryId, stateId, cityId }) {
+  const prisma = await getPrisma();
+  const find = (model, id, select) =>
+    id ? prisma[model].findUnique({ where: { id }, select }) : null;
+  const [country, originCountry, state, city] = await Promise.all([
+    find('country', countryId, DESTINATION),
+    find('country', originCountryId, ORIGIN),
+    find('state', stateId, ORIGIN),
+    find('city', cityId, ORIGIN),
+  ]);
+  return { country, originCountry, state, city };
+}
+
 const PLACE_PAGE = {
   ...ID_AND_NAME,
   slug: true,
@@ -429,6 +508,13 @@ export async function findPlacePage(kind, slug) {
   return prisma[model].findFirst({ where: { ...where, slug }, select });
 }
 
+/** Whether or not it is active. For previews in the dashboard. */
+export async function findPlacePageById(kind, id) {
+  const prisma = await getPrisma();
+  const { model, select } = PLACE_PAGES[kind];
+  return prisma[model].findUnique({ where: { id }, select });
+}
+
 /** Active countries that are the destination of a published combination of a visible service. */
 export async function findDestinations() {
   const prisma = await getPrisma();
@@ -457,10 +543,10 @@ export async function findDestinations() {
   return countries.filter(({ id }) => allowed.has(id));
 }
 
-export async function findVisibleServiceBySlug(slug) {
+async function findServiceDetails(where) {
   const prisma = await getPrisma();
   return prisma.legalizationService.findFirst({
-    where: { ...VISIBLE_SERVICE, slug },
+    where,
     select: {
       ...SERVICE_CARD,
       description: true,
@@ -472,6 +558,11 @@ export async function findVisibleServiceBySlug(slug) {
     },
   });
 }
+
+export const findVisibleServiceBySlug = (slug) => findServiceDetails({ ...VISIBLE_SERVICE, slug });
+
+/** Whether or not customers can see it. For previews in the dashboard. */
+export const findServiceById = (id) => findServiceDetails({ id });
 
 export async function findActiveSeo(pageKey) {
   const prisma = await getPrisma();

@@ -3,7 +3,7 @@ import * as repository from './applications.repository.js';
 import { checkAnswers } from './applications.validation.js';
 import { notify } from './legalization.notifications.js';
 import { checkDelivery, completeOrigin } from './legalization.places.js';
-import { calculateQuote } from './legalization.pricing.js';
+import { priceService } from './legalization.pricing.js';
 import {
   findPublicService,
   getFormFields,
@@ -27,9 +27,10 @@ const PRICE_INPUTS = [
   'stateId',
   'cityId',
   'visaCategoryId',
-  'processingTimeId',
+  'processingOptionId',
   'translationOptionId',
   'translationPages',
+  'documentCount',
 ];
 
 export const toReference = (number) => `${REFERENCE_PREFIX}${String(number).padStart(6, '0')}`;
@@ -63,16 +64,55 @@ export async function listEnquiries(query) {
   return toPage(await repository.listEnquiries({ where, ...window(page) }), page);
 }
 
-export async function submitEnquiry({ website, service: slug, ...input }) {
-  if (website) return; // Spam. The sender gets the normal answer and nothing is saved.
+const invalid = (details) =>
+  new AppError(422, 'VALIDATION_ERROR', 'Validation failed', details);
 
-  const data = await completeOrigin(input);
+/** The price fields to save with an application or a request for a quote. */
+async function priceFor(input) {
+  const { quote, snapshot } = await priceService(input.serviceId, input);
+  if (!quote.isOffered) {
+    throw invalid([
+      { field: 'body.serviceId', message: 'This service is not offered for these choices' },
+    ]);
+  }
+  if (input.processingOptionId && quote.processingOptionId !== input.processingOptionId) {
+    throw invalid([
+      { field: 'body.processingOptionId', message: 'This speed is not available for these choices' },
+    ]);
+  }
+  return {
+    // The speed that was priced, also when none was chosen.
+    processingOptionId: quote.processingOptionId,
+    quote,
+    pricingSnapshot: snapshot,
+    total: quote.total,
+    currency: quote.currency ?? null,
+  };
+}
+
+const priceText = ({ quote, total }) => {
+  if (!quote) return '';
+  return total === null ? 'To be confirmed' : `${quote.currency} ${quote.total}`;
+};
+
+/** Returns the saved quote when the customer asked for one. */
+export async function submitEnquiry({ website, service: slug, ...input }) {
+  if (website) return null; // Spam. The sender gets the normal answer and nothing is saved.
+
   const serviceId = slug ? (await findPublicService(slug)).id : null;
-  const enquiry = await repository.createEnquiry({ ...data, serviceId });
-  const values = { ...data, service: enquiry.service?.name ?? 'Not chosen' };
+  const data = { ...(await completeOrigin(input)), serviceId };
+  if (data.kind === 'QUOTE') Object.assign(data, await priceFor(data));
+  const enquiry = await repository.createEnquiry(data);
+  const values = {
+    ...data,
+    service: enquiry.service?.name ?? 'Not chosen',
+    documents: data.documentCount,
+    price: priceText(data),
+  };
   // Not awaited: a slow mail server must not delay the customer.
   notify('ENQUIRY_TEAM', data.email, values);
   notify('ENQUIRY_CUSTOMER', data.email, values);
+  return data.quote ?? null;
 }
 
 async function findOpenEnquiry(id) {
@@ -118,23 +158,16 @@ export async function getApplication(id) {
   return withReference(application);
 }
 
-const invalid = (details) =>
-  new AppError(422, 'VALIDATION_ERROR', 'Validation failed', details);
+const hasSameChoices = (saved, input) =>
+  PRICE_INPUTS.every((key) => (saved[key] ?? null) === (input[key] ?? null));
 
-async function priceFor(input) {
-  const quote = await calculateQuote(input.serviceId, input);
-  if (!quote.isOffered) {
-    throw invalid([
-      { field: 'body.serviceId', message: 'This service is not offered for these choices' },
-    ]);
-  }
-  if (input.processingTimeId && quote.processingTimeId !== input.processingTimeId) {
-    throw invalid([
-      { field: 'body.processingTimeId', message: 'This speed is not available for these choices' },
-    ]);
-  }
-  return { quote, total: quote.total };
-}
+/** The price a customer was given in a request for a quote stays valid for its application. */
+const quotedPrice = ({ quote, pricingSnapshot, total, currency }) => ({
+  quote,
+  pricingSnapshot,
+  total,
+  currency,
+});
 
 async function validAnswers(input) {
   const fields = await getFormFields(input.serviceId, input);
@@ -147,6 +180,8 @@ const emailValues = (application, note = '') => ({
   name: application.customerName,
   reference: toReference(application.number),
   service: application.service.name,
+  documents: application.documentCount,
+  price: priceText(application),
   status: STATUS_NAMES[application.status],
   note,
 });
@@ -158,10 +193,12 @@ async function withPlaces(input) {
 
 export async function createApplication(values, userId) {
   const input = await withPlaces(values);
-  if (input.enquiryId) await findOpenEnquiry(input.enquiryId);
+  const enquiry = input.enquiryId ? await findOpenEnquiry(input.enquiryId) : null;
   const { saved } = await validAnswers(input);
+  const isQuoted = enquiry?.total && hasSameChoices(enquiry, input);
+  const price = isQuoted ? quotedPrice(enquiry) : await priceFor(input);
   const application = await repository.createApplication(
-    { ...input, answers: saved, ...(await priceFor(input)) },
+    { ...input, answers: saved, ...price },
     userId,
   );
   notify('APPLICATION_CREATED', application.email, emailValues(application));
@@ -185,12 +222,11 @@ export async function updateApplication(id, values) {
   const older = current.answers.filter(({ fieldId }) => !asked.has(fieldId));
 
   // The agreed price stays the same unless something that affects it was changed.
-  const isRepriced = PRICE_INPUTS.some((key) => current[key] !== input[key]);
   const application = await repository.updateApplication(id, {
     ...input,
     enquiryId: current.enquiryId, // Set once, when the application is created.
     answers: [...saved, ...older],
-    ...(isRepriced && (await priceFor(input))),
+    ...(!hasSameChoices(current, input) && (await priceFor(input))),
   });
   return withReference(application);
 }

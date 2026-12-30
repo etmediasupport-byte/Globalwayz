@@ -33,19 +33,36 @@ export const applicationListSchema = listQuery(APPLICATION_STATUSES);
 
 export const idParamsSchema = z.object({ id: z.guid() });
 
-/** Sent by anyone from the website. */
-export const newEnquirySchema = z.object({
-  name: text(120),
-  email,
-  phone,
-  message: text(3000),
-  service: optional(z.string().max(120)), // The service's web address.
-  countryId: optionalId,
-  originCountryId: optionalId,
-  stateId: optionalId,
-  // Hidden from people, so only automated spam fills it in.
-  website: z.string().max(500).default(''),
-});
+const needsPages = [
+  ({ translationOptionId, translationPages }) => !translationOptionId || translationPages,
+  { path: ['translationPages'], message: 'Enter the number of pages' },
+];
+
+/**
+ * Sent by anyone from the website. A QUOTE comes from the price calculator. Its price is worked out
+ * again here: any amount in the request is ignored.
+ */
+export const newEnquirySchema = z
+  .object({
+    kind: z.enum(['QUESTION', 'QUOTE']).default('QUESTION'),
+    name: text(120),
+    email,
+    phone,
+    message: z.preprocess((value) => value ?? '', z.string().trim().max(3000)),
+    service: optional(z.string().max(120)), // The service's web address.
+    ...choices,
+    // Hidden from people, so only automated spam fills it in.
+    website: z.string().max(500).default(''),
+  })
+  .refine(({ kind, message }) => kind === 'QUOTE' || message, {
+    path: ['message'],
+    message: 'This is required',
+  })
+  .refine(({ kind, service }) => kind !== 'QUOTE' || service, {
+    path: ['service'],
+    message: 'Choose a service',
+  })
+  .refine(...needsPages);
 
 // CONVERTED is set only by creating an application from the enquiry.
 export const enquiryStatusSchema = z.object({ status: z.enum(['NEW', 'CONTACTED', 'CLOSED']) });
@@ -65,10 +82,7 @@ export const applicationSchema = z
       .record(z.guid(), z.union([z.string().max(5000), z.boolean(), z.null()]))
       .default({}),
   })
-  .refine(({ translationOptionId, translationPages }) => !translationOptionId || translationPages, {
-    path: ['translationPages'],
-    message: 'Enter the number of pages',
-  });
+  .refine(...needsPages);
 
 export const eventSchema = z.object({
   status: z.enum(APPLICATION_STATUSES),

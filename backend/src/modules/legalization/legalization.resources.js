@@ -1,4 +1,6 @@
+import { toDate, toDay } from '../../utils/days.js';
 import { placeKey, whyHidden } from './legalization.places.js';
+import { describeConflict, findConflict } from './legalization.pricing.js';
 import * as schemas from './legalization.validation.js';
 
 const byOrderAnd = (field) => [{ sortOrder: 'asc' }, { [field]: 'asc' }];
@@ -37,6 +39,8 @@ const pageKey = (data) => {
  * where:       limits the entry to some rows of its model
  * searchWhere: used instead of searchField when more than one column is searched
  * toItem:      changes an item before it is sent to the admin
+ * conflict:    items of one service that may not be live together: find(items, changedIds) returns
+ *              a pair or null, and describe(pair) the message
  * check:       extra rule for saved data, returning { field, message } when it is broken
  */
 export const RESOURCES = Object.freeze({
@@ -85,17 +89,40 @@ export const RESOURCES = Object.freeze({
     model: 'legalizationPrice',
     schema: schemas.priceSchema,
     parentField: 'serviceId',
+    searchField: 'name',
     orderBy: [{ service: { sortOrder: 'asc' } }, { createdAt: 'asc' }],
     ...forPlace,
-    toData: withPlaceKey,
+    include: { ...forPlace.include, processingOption: nameOf },
+    hasPublish: true,
+    conflict: { find: findConflict, describe: describeConflict },
+    toData: ({ startsOn, endsOn, ...data }) => ({
+      ...data,
+      startsOn: toDate(startsOn),
+      endsOn: toDate(endsOn),
+    }),
+    toItem: ({ startsOn, endsOn, ...rule }) => ({
+      ...rule,
+      startsOn: toDay(startsOn),
+      endsOn: toDay(endsOn),
+    }),
+  },
+  'processing-options': {
+    model: 'legalizationProcessingOption',
+    schema: schemas.processingOptionSchema,
+    searchField: 'name',
+    orderBy: byOrderAnd('name'),
   },
   'processing-times': {
     model: 'legalizationProcessingTime',
     schema: schemas.processingTimeSchema,
-    searchField: 'name',
     parentField: 'serviceId',
-    orderBy: [{ service: { sortOrder: 'asc' } }, ...byOrderAnd('name')],
+    orderBy: [
+      { service: { sortOrder: 'asc' } },
+      { processingOption: { sortOrder: 'asc' } },
+      { createdAt: 'asc' },
+    ],
     ...forPlace,
+    include: { ...forPlace.include, processingOption: { select: { name: true, currency: true } } },
     toData: withPlaceKey,
   },
   mappings: {

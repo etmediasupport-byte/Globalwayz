@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fromHundredths, toHundredths } from '../../utils/money.js';
 
 // Numbered steps have their own resource and schema.
 export const SECTION_TYPES = ['INTRO', 'TEXT', 'LIST'];
@@ -28,9 +29,12 @@ const money = z.coerce
   .trim()
   .regex(/^\d{1,8}(\.\d{1,2})?$/, 'Enter an amount such as 1500 or 1500.50');
 const moneyOrZero = z.preprocess((value) => (value === '' ? '0' : value), money.default('0'));
-const days = z
-  .preprocess((value) => (value === '' ? undefined : value), z.coerce.number('Enter a number of days'))
-  .pipe(z.number().int().min(0).max(1000));
+/** An empty input is a mistake here, not a zero. */
+const wholeNumber = (message, min, max) =>
+  z
+    .preprocess((value) => (value === '' ? undefined : value), z.coerce.number(message))
+    .pipe(z.number(message).int(message).min(min, message).max(max, message));
+const days = wholeNumber('Enter a number of days', 0, 1000);
 const sortOrder = z.coerce.number().int().min(0).max(100_000).default(0);
 const isActive = z.boolean().default(true);
 
@@ -118,29 +122,124 @@ export const serviceSchema = z.object({
   isActive,
 });
 
-export const priceSchema = z.object({
-  serviceId: id,
-  ...place,
-  serviceFee: money,
-  governmentFee: moneyOrZero,
-  isActive,
-});
+// Only currencies with two decimals, because amounts are kept in hundredths.
+export const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SAR', 'QAR', 'CAD', 'AUD', 'SGD'];
+const currency = z.enum(CURRENCIES, 'Choose a currency').default('INR');
 
-export const processingTimeSchema = z
+export const MAX_DOCUMENTS = 1000;
+const NUMBER_OF_DOCUMENTS = `Enter a number from 1 to ${MAX_DOCUMENTS}`;
+const quantity = wholeNumber(NUMBER_OF_DOCUMENTS, 1, MAX_DOCUMENTS);
+
+/** Written the same way whatever was typed: "5" becomes "5.00". */
+const storedMoney = money.transform((value) => fromHundredths(toHundredths(value)));
+const percentage = z.coerce
+  .string()
+  .trim()
+  .regex(/^(100(\.0{1,2})?|\d{1,2}(\.\d{1,2})?)$/, 'Enter a percentage from 0 to 100');
+const shortName = z.preprocess((value) => value ?? '', z.string().trim().max(80));
+const few = (schema) => z.array(schema).max(30).default([]);
+
+const charge = z
   .object({
+    type: z.enum(
+      ['SERVICE', 'GOVERNMENT', 'VERIFICATION', 'TRANSLATION', 'COURIER', 'PROCESSING', 'ADDITIONAL'],
+      'Choose a type',
+    ),
+    // Shown to the customer instead of the name of the type.
+    name: shortName,
+    amount: storedMoney,
+    per: z.enum(['DOCUMENT', 'APPLICATION', 'PAGE'], 'Choose what this is charged for'),
+    isTaxable: z.boolean().default(false),
+  })
+  .refine(({ type, per }) => per !== 'PAGE' || type === 'TRANSLATION', {
+    path: ['per'],
+    message: 'Only a translation fee can be charged per page',
+  });
+
+const discount = z
+  .object({
+    name: text(80),
+    kind: z.enum(['PERCENT', 'AMOUNT'], 'Choose a kind'),
+    value: storedMoney,
+    appliesTo: z.enum(['SERVICE', 'ALL'], 'Choose what this is taken off'),
+    quantityMin: z.preprocess((value) => (value === '' ? 1 : value), quantity.default(1)),
+  })
+  .refine(({ kind, value }) => kind !== 'PERCENT' || Number(value) <= 100, {
+    path: ['value'],
+    message: 'Enter a percentage from 0 to 100',
+  });
+
+const tax = z.object({ name: text(80), rate: percentage });
+
+export const priceSchema = z
+  .object({
+    name: optionalText(120),
     serviceId: id,
     ...place,
+    processingOptionId: optionalId,
+    mode: z.enum(['FIXED', 'CUSTOM_QUOTE'], 'Choose a kind of price').default('FIXED'),
+    currency,
+    quantityMin: z.preprocess((value) => (value === '' ? 1 : value), quantity.default(1)),
+    quantityMax: optional(quantity),
+    startsOn: optional(z.iso.date('Enter a date')),
+    endsOn: optional(z.iso.date('Enter a date')),
+    charges: few(charge),
+    discounts: few(discount),
+    taxes: few(tax),
+    isPublished: z.boolean().default(false),
+    isActive,
+  })
+  .refine(({ quantityMin, quantityMax }) => quantityMax === null || quantityMin <= quantityMax, {
+    path: ['quantityMax'],
+    message: 'This cannot be less than the smallest number',
+  })
+  .refine(({ startsOn, endsOn }) => !startsOn || !endsOn || startsOn <= endsOn, {
+    path: ['endsOn'],
+    message: 'This cannot be before the first day',
+  })
+  .refine(
+    ({ mode, charges }) =>
+      mode === 'CUSTOM_QUOTE' ||
+      charges.some(({ type, amount }) => type !== 'TRANSLATION' && Number(amount) > 0),
+    { path: ['charges'], message: 'Add at least one charge above zero, or choose a custom quote' },
+  );
+
+const inOrder = [
+  ({ daysMin, daysMax }) => daysMin === null || daysMax === null || daysMin <= daysMax,
+  { path: ['daysMax'], message: 'This cannot be less than the fastest time' },
+];
+
+export const processingOptionSchema = z
+  .object({
     name: text(80),
+    description: optionalText(500),
     daysMin: days,
     daysMax: days,
     extraFee: moneyOrZero,
+    extraFeePer: z.enum(['DOCUMENT', 'APPLICATION']).default('APPLICATION'),
+    currency,
+    isForAllServices: z.boolean().default(true),
     sortOrder,
     isActive,
   })
-  .refine(({ daysMin, daysMax }) => daysMin <= daysMax, {
+  .refine(...inOrder);
+
+export const processingTimeSchema = z
+  .object({
+    processingOptionId: id,
+    serviceId: id,
+    ...place,
+    isAvailable: z.boolean().default(true),
+    daysMin: optional(days),
+    daysMax: optional(days),
+    extraFee: optional(money),
+    isActive,
+  })
+  .refine(({ daysMin, daysMax }) => (daysMin === null) === (daysMax === null), {
     path: ['daysMax'],
-    message: 'This cannot be less than the fastest time',
-  });
+    message: 'Enter both times, or leave both empty',
+  })
+  .refine(...inOrder);
 
 export const mappingSchema = z.object({
   serviceId: id,
@@ -169,6 +268,7 @@ export const translationOptionSchema = z.object({
   sourceLanguage: text(60),
   targetLanguage: text(60),
   pricePerPage: money,
+  currency,
   sortOrder,
   isActive,
 });
@@ -336,9 +436,17 @@ export const choices = {
   stateId: optionalId,
   cityId: optionalId,
   visaCategoryId: optionalId,
-  processingTimeId: optionalId,
+  processingOptionId: optionalId,
   translationOptionId: optionalId,
   translationPages,
+  documentCount: z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    quantity.default(1),
+  ),
 };
 export const quoteQuerySchema = z.object(choices);
 export const adminQuoteQuerySchema = z.object({ serviceId: id, ...choices });
+export const simulationQuerySchema = adminQuoteQuerySchema.extend({
+  // The day to price for. Without one it is today.
+  day: z.preprocess((value) => value || undefined, z.iso.date('Enter a date').optional()),
+});

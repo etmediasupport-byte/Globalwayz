@@ -1,0 +1,187 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, expect, it, vi } from 'vitest';
+import { SECTION_TYPES } from '../../constants/sectionTypes.js';
+import * as legalizationService from '../../services/legalizationService.js';
+import { placePageData, servicePageData } from './pageData.jsx';
+import { SECTIONS } from './registry.js';
+import { SectionRenderer } from './SectionRenderer.jsx';
+
+vi.mock('../../services/legalizationService.js');
+afterEach(cleanup);
+
+const EMPTY = {
+  title: '',
+  subtitle: '',
+  description: '',
+  icon: '',
+  images: [],
+  buttons: [],
+  background: { style: 'none', color: '', image: '' },
+  items: [],
+  text: null,
+  showsRecords: true,
+  showsCalculator: true,
+  showsForm: true,
+};
+const sections = (...list) =>
+  list.map((section, index) => ({ ...EMPTY, id: `s${index}`, ...section }));
+
+const SERVICE = {
+  id: 's',
+  slug: 'degree',
+  name: 'Degree',
+  type: 'APOSTILLE',
+  hero: { title: 'Degree', summary: 'Summary', description: null, image: null },
+  place: null,
+  children: [],
+  combinations: [],
+  sections: [],
+  documents: [],
+  fields: [],
+  faqs: [],
+  reviews: [],
+  quote: { isOffered: true, total: null, processingOptions: [] },
+  countries: [],
+  originCountries: [],
+  states: [],
+  cities: [],
+  visaCategories: [],
+  translationOptions: [],
+};
+const DESTINATION = {
+  id: 'u',
+  kind: 'countries',
+  slug: 'uae',
+  name: 'UAE',
+  isoCode: 'AE',
+  requirements: 'Embassy stamp',
+  services: [
+    { id: 's', name: 'Degree', slug: 'degree/uae', type: 'APOSTILLE' },
+    { id: 't', name: 'Transcript', slug: 'transcript', type: 'APOSTILLE' },
+  ],
+  choices: { countryId: 'u' },
+};
+
+function show(list, data = servicePageData(SERVICE)) {
+  legalizationService.getLegalizationQuote.mockResolvedValue(SERVICE.quote);
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <SectionRenderer sections={sections(...list)} data={data} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  ).container;
+}
+const shown = (container) => [...container.querySelectorAll('section')].map(({ id }) => id);
+
+it('knows every type of the page builder', () => {
+  expect(['hero', ...Object.keys(SECTIONS)].toSorted()).toEqual(
+    SECTION_TYPES.map(({ id }) => id).toSorted(),
+  );
+});
+
+it('shows the sections in their order, and nothing at all for empty or unknown ones', () => {
+  const container = show([
+    { type: 'contact' },
+    { type: 'hero' },
+    ...SECTION_TYPES.filter(({ id }) => !['hero', 'contact'].includes(id)).map(({ id }) => ({
+      type: id,
+      // A title alone would only be a heading above nothing.
+      title: 'Only a title',
+    })),
+    { type: 'from-the-future', description: 'x' },
+    { type: 'faqs', items: [{ id: 'q', title: 'How long?', text: 'A week' }] },
+  ]);
+  // Without a price, the pricing section offers a custom quote. The faqs without questions come first.
+  expect(shown(container)).toEqual(['contact', 'hero', 'pricing', 'faqs-2']);
+  expect(container.childNodes).toHaveLength(4);
+  expect(screen.getAllByRole('heading', { level: 1 }).map((item) => item.textContent)).toEqual(['Degree']);
+});
+
+it('keeps a title for the page when there is no hero', () => {
+  show([{ type: 'faqs' }]);
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Degree');
+});
+
+it('fills sections with managed records first, and then their own entries', () => {
+  const data = servicePageData({
+    ...SERVICE,
+    faqs: [{ id: 'f', question: 'Managed?', answer: 'Yes' }],
+    documents: [{ id: 'd', name: 'Degree copy', description: null, isRequired: false }],
+    sections: [
+      { id: 'x', type: 'STEPS', heading: 'Our steps', body: null, items: [{ title: 'Send it', text: '' }] },
+    ],
+    quote: {
+      isOffered: true,
+      currency: 'INR',
+      total: '1500.00',
+      lines: [{ name: 'Service fee', per: 'DOCUMENT', quantity: 1, amount: '1500.00' }],
+      discounts: [],
+      taxes: [],
+      processingOptions: [
+        { id: 't', name: 'Express', daysMin: 2, daysMax: 3, total: '2200.00', currency: 'INR' },
+      ],
+    },
+  });
+  const own = { items: [{ id: 'o', title: 'Own?', text: 'Also' }] };
+  const container = show(
+    [
+      { type: 'faqs', ...own },
+      { type: 'faqs', ...own, showsRecords: false },
+      { type: 'documents' },
+      { type: 'steps' },
+      { type: 'timeline' },
+      { type: 'pricing', items: [{ id: 'p', title: 'Courier', text: '', price: 'Free' }] },
+    ],
+    data,
+  );
+  const questions = (id) =>
+    [...container.querySelectorAll(`#${id} summary`)].map((item) => item.textContent);
+  expect(questions('faqs')).toEqual(['Managed?', 'Own?']);
+  expect(questions('faqs-2')).toEqual(['Own?']);
+  expect(screen.getByText('(optional)')).toBeTruthy();
+  // The heading of a single managed list becomes the title of the section.
+  expect(screen.getByRole('heading', { level: 2, name: 'Our steps' })).toBeTruthy();
+  expect(screen.getByText('2 to 3 days')).toBeTruthy();
+  expect(screen.getByText('₹2,200 in total for 1 document')).toBeTruthy();
+  expect(screen.getAllByText('₹1,500')).toHaveLength(2);
+  expect(screen.getByText('Free')).toBeTruthy();
+});
+
+it('opens links of buttons in the right way', () => {
+  const button = (href, extra) => ({ id: href, label: href, href, style: 'primary', ...extra });
+  show([
+    {
+      type: 'rich-text',
+      buttons: [button('#contact'), button('https://a.example', { isNewTab: true }), button('tel:+911')],
+    },
+  ]);
+  expect(screen.getByRole('link', { name: '#contact' }).getAttribute('href')).toBe('/#contact');
+  expect(screen.getByRole('link', { name: 'https://a.example' }).rel).toBe('noopener noreferrer');
+  expect(screen.getByRole('link', { name: 'tel:+911' }).getAttribute('href')).toBe('tel:+911');
+});
+
+it('shows the same sections on the page of a place, where the calculator asks for the service', async () => {
+  legalizationService.getLegalizationService.mockResolvedValue(SERVICE);
+  const container = show(
+    [{ type: 'hero' }, { type: 'related' }, { type: 'eligibility' }, { type: 'pricing' }],
+    placePageData(DESTINATION),
+  );
+  expect(shown(container)).toEqual(['hero', 'related', 'eligibility']);
+  expect(screen.getByRole('heading', { name: 'Requirements for UAE' })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Service'), { target: { value: 'degree' } });
+  expect(await screen.findByRole('button', { name: 'Request Custom Quote' })).toBeTruthy();
+  expect(legalizationService.getLegalizationQuote.mock.lastCall.slice(0, 2)).toMatchObject([
+    'degree',
+    { countryId: 'u' },
+  ]);
+});
+
+it('never sends a question from the preview', async () => {
+  show([{ type: 'contact' }], servicePageData(SERVICE, { isPreview: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send question' }));
+  expect(await screen.findByText(/This is a preview/)).toBeTruthy();
+  expect(legalizationService.sendEnquiry).not.toHaveBeenCalled();
+});

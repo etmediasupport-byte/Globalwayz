@@ -1,22 +1,29 @@
+import { lazy, Suspense } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
+import { LoadingScreen } from '../../../components/common/LoadingScreen.jsx';
 import { ToggleButton } from '../../../components/ui/ToggleButton.jsx';
 import { LEGALIZATION_PAGES } from '../../../constants/legalizationPages.js';
 import { NotFoundPage } from '../../errors/NotFoundPage.jsx';
 import { Applications } from './Applications.jsx';
-import { Calculator } from './Calculator.jsx';
 import { CombinationEditor } from './CombinationEditor.jsx';
 import { EmailNotice } from './EmailNotice.jsx';
 import { Enquiries } from './Enquiries.jsx';
 import { FormPreview } from './FormPreview.jsx';
 import { Overview } from './Overview.jsx';
+import { PageList } from './pageEditor/PageList.jsx';
+import { PriceSimulator } from './PriceSimulator.jsx';
 import { ResourceManager } from './ResourceManager.jsx';
 import { LEGALIZATION_RESOURCES } from './resources.js';
 import { ServiceEditor } from './ServiceEditor.jsx';
 import { Tracking } from './Tracking.jsx';
 
+// The editor is large, so it is loaded only when a page is opened.
+const PageEditor = lazy(() => import('./pageEditor/PageEditor.jsx'));
+
 const VIEWS = {
+  pages: { label: 'Pages', component: PageList },
   overview: { component: Overview },
-  calculator: { label: 'Cost calculator', component: Calculator },
+  simulator: { label: 'Pricing simulator', component: PriceSimulator },
   preview: { label: 'Preview', component: FormPreview },
   applications: { label: 'Applications', component: Applications },
   enquiries: { label: 'Enquiries', component: Enquiries },
@@ -40,6 +47,13 @@ export default function LegalizationAdminPage() {
   const page = LEGALIZATION_PAGES.find((item) => item.path === path);
   if (itemId && path === 'services') return <ServiceEditor key={itemId} id={itemId} />;
   if (itemId && path === 'service-mapping') return <CombinationEditor key={itemId} id={itemId} />;
+  if (path === 'page-editor' && !itemId) {
+    return (
+      <Suspense fallback={<LoadingScreen />}>
+        <PageEditor />
+      </Suspense>
+    );
+  }
   if (!page || itemId) return <NotFoundPage />;
 
   const requested = searchParams.get('tab');

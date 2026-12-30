@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { apiRateLimiter } from '../middlewares/rateLimiter.js';
 import { analyticsRouter } from '../modules/analytics/analytics.routes.js';
 import { authRouter } from '../modules/auth/auth.routes.js';
+import { cmsRouter } from '../modules/cms/cms.routes.js';
 import { legalizationRouter } from '../modules/legalization/legalization.routes.js';
 import { mediaRouter } from '../modules/media/media.routes.js';
 import { healthRouter } from './health.routes.js';
@@ -18,6 +19,7 @@ apiRouter.use(apiRateLimiter);
 
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/analytics', analyticsRouter);
+apiRouter.use('/cms', cmsRouter);
 apiRouter.use('/legalization', legalizationRouter);
 
 // Mount module routers here, e.g. apiRouter.use('/orders', ordersRouter);

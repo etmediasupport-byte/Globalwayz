@@ -24,7 +24,11 @@ export function createApp({ frontendDirectory = env.isProduction ? FRONTEND_BUIL
   if (!env.isTest) app.use(morgan(env.isProduction ? 'combined' : 'dev'));
 
   // Payments phase: Razorpay webhooks need the raw body, so mount them above express.json().
-  app.use(express.json({ limit: '1mb' }));
+  // The page editor reads its own, larger requests after checking who sends them.
+  const readJson = express.json({ limit: '1mb' });
+  app.use((req, res, next) =>
+    req.path.startsWith('/api/v1/cms/') ? next() : readJson(req, res, next),
+  );
   app.use(cookieParser());
 
   app.use('/api/v1', apiRouter);

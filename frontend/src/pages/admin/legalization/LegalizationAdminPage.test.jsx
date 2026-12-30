@@ -4,9 +4,11 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LEGALIZATION_PAGES } from '../../../constants/legalizationPages.js';
 import * as service from '../../../services/legalizationService.js';
+import * as cmsService from '../../../services/cmsService.js';
 import LegalizationAdminPage from './LegalizationAdminPage.jsx';
 
 vi.mock('../../../services/legalizationService.js');
+vi.mock('../../../services/cmsService.js');
 
 const CATEGORY = {
   id: 'c1',
@@ -31,6 +33,7 @@ beforeEach(() => {
     this.open = false;
   };
   service.listItems.mockResolvedValue(page(CATEGORY));
+  cmsService.listPages.mockResolvedValue(page());
   service.getStatistics.mockResolvedValue({});
   service.getEmailStatus.mockResolvedValue(false);
   service.getFormFields.mockResolvedValue([
@@ -59,7 +62,10 @@ beforeEach(() => {
     states: [],
     cities: [],
     visaCategories: [],
-    processingTimes: [],
+    processingOptions: [
+      { id: 'p1', name: 'Normal', isActive: true, isForAllServices: true, times: [] },
+      { id: 'p2', name: 'Express', isActive: true, isForAllServices: false, times: [] },
+    ],
     translationOptions: [],
     optionLists: [{ id: 'l1', name: 'Copies' }],
   });
@@ -401,5 +407,86 @@ it('changes the content of one level of a combination', async () => {
       null,
       expect.objectContaining({ question: 'Q', serviceId: 's1', countryId: null, stateId: 'kl' }),
     ),
+  );
+});
+
+it('adds a pricing rule with charges, and shows why it was refused', async () => {
+  service.saveItem.mockRejectedValueOnce(
+    Object.assign(new Error('Validation failed'), {
+      details: [
+        { field: 'body.charges', message: 'Add at least one charge' },
+        { field: 'body.charges.0.amount', message: 'Enter an amount' },
+      ],
+    }),
+  );
+  service.saveItem.mockResolvedValue({});
+  service.listItems.mockResolvedValue(page());
+  open('pricing');
+  const add = await screen.findByRole('button', { name: 'Add pricing rule' });
+  await waitFor(() => expect(add.disabled).toBe(false));
+  fireEvent.click(add);
+  type('Service', 's1');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Enter an amount')).toBeTruthy();
+
+  type('Amount, charge 1', '1500');
+  fireEvent.click(screen.getByRole('button', { name: 'Add charge' }));
+  type('Type, charge 2', 'GOVERNMENT');
+  type('Charged, charge 2', 'APPLICATION');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(service.saveItem).toHaveBeenCalledTimes(2));
+  expect(service.saveItem.mock.lastCall[2]).toMatchObject({
+    serviceId: 's1',
+    mode: 'FIXED',
+    isPublished: false,
+    charges: [
+      { type: 'SERVICE', amount: '1500', per: 'DOCUMENT', isTaxable: true },
+      { type: 'GOVERNMENT', per: 'APPLICATION' },
+    ],
+  });
+});
+
+it('compares draft rules with what customers see now', async () => {
+  const speed = { id: 'p1', name: 'Normal', daysMin: 3, daysMax: 5 };
+  const rule = {
+    id: 'r1',
+    name: 'New price',
+    appliesTo: { service: 'Apostille', destination: 'France' },
+    mode: 'FIXED',
+    currency: 'INR',
+    charges: [{ type: 'SERVICE', name: '', amount: '1200.00', per: 'DOCUMENT' }],
+    isDraft: true,
+    isUsed: true,
+  };
+  service.simulatePrice.mockResolvedValue({
+    live: {
+      quote: { isOffered: true, total: null, processingOptions: [{ ...speed, total: null }] },
+      problem: 'No pricing rule applies',
+      rules: [],
+    },
+    withDrafts: {
+      quote: {
+        isOffered: true,
+        currency: 'INR',
+        total: '1200.00',
+        lines: [{ name: 'Service fee', per: 'DOCUMENT', quantity: 1, amount: '1200.00' }],
+        discounts: [],
+        taxes: [],
+        processingOptionId: 'p1',
+        processingOptions: [{ ...speed, total: '1200.00', currency: 'INR' }],
+      },
+      problem: null,
+      rules: [rule, { ...rule, id: 'r2', name: 'Old', isUsed: false, reason: 'Only for 5 documents' }],
+    },
+  });
+  open('pricing?tab=simulator');
+  await screen.findByRole('option', { name: 'Apostille' });
+  fireEvent.change(screen.getByLabelText('Service'), { target: { value: 's1' } });
+  fireEvent.change(screen.getByLabelText('Number of documents'), { target: { value: '3' } });
+  expect(await screen.findByText('No pricing rule applies.')).toBeTruthy();
+  expect(screen.getByText('Not used: Only for 5 documents.')).toBeTruthy();
+  expect(screen.getByRole('row', { name: 'Normal 3 to 5 days Custom quote ₹1,200' })).toBeTruthy();
+  await waitFor(() =>
+    expect(service.simulatePrice.mock.lastCall[0]).toMatchObject({ serviceId: 's1', documentCount: '3' }),
   );
 });

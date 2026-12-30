@@ -1,5 +1,6 @@
 import { AppError } from '../../utils/AppError.js';
 import { slugify } from '../../utils/slugify.js';
+import { getPublishedSections } from '../cms/cms.published.js';
 import {
   byCloseness,
   completeOrigin,
@@ -325,7 +326,7 @@ async function pageMeta({ service, places, choices }) {
   const origin = places && originName(places);
   const title = [
     service.name,
-    places && ` for ${places.country.name}`,
+    places?.country && ` for ${places.country.name}`,
     origin && `, issued in ${origin}`,
   ];
   return {
@@ -374,14 +375,49 @@ function linkedCombinations(offer, places) {
     .map(({ path, name, isoCode, flag }) => ({ path, name, isoCode, flag }));
 }
 
+/** Adds the services chosen for a section. Those that customers cannot see are left out. */
+async function withServices(sections) {
+  const chosen = sections.flatMap(({ serviceIds = [] }) => serviceIds);
+  if (chosen.length === 0) return sections;
+  const visible = new Map(
+    (await repository.findVisibleServices()).map((service) => [service.id, service]),
+  );
+  return sections.map((section) =>
+    section.serviceIds
+      ? { ...section, services: section.serviceIds.map((id) => visible.get(id)).filter(Boolean) }
+      : section,
+  );
+}
+
 export async function getServicePage(slug, address = {}) {
-  const page = await findPage(slug, address);
-  const { service, offer, places, choices } = page;
-  const [content, fields, lists, meta] = await Promise.all([
+  const found = await findPage(slug, address);
+  const target = { kind: 'SERVICE', serviceId: found.service.id, ...found.choices };
+  return toServicePage(found, getPublishedSections(target));
+}
+
+/** Works for any service and place, also for an issuing place without a destination. */
+export async function previewServicePage(target, sections) {
+  const { serviceId, countryId, originCountryId, stateId, cityId } = target;
+  const choices = { countryId, originCountryId, stateId, cityId };
+  const hasPlaces = Object.values(choices).some(Boolean);
+  const [service, offer, places] = await Promise.all([
+    repository.findServiceById(serviceId),
+    repository.findOffer(serviceId),
+    hasPlaces ? repository.findPlacesById(choices) : null,
+  ]);
+  return toServicePage({ service, offer, places, choices: hasPlaces ? choices : {} }, sections);
+}
+
+/** found: the result of findPage. sections: what to show, or a promise of it. */
+async function toServicePage(found, sections) {
+  const { service, offer, places, choices } = found;
+  const [content, pageSections, quote, fields, lists, meta] = await Promise.all([
     repository.findServiceContent(service.id, choices),
+    Promise.resolve(sections).then(withServices),
+    calculateQuote(service.id, choices),
     getFormFields(service.id, choices),
     repository.findActiveChoices(),
-    pageMeta(page),
+    pageMeta(found),
   ]);
   const { parent, heroImage, ...details } = service;
   const isOffered = offerOf(offer);
@@ -403,6 +439,10 @@ export async function getServicePage(slug, address = {}) {
       choices,
     },
     combinations: linkedCombinations(offer, places),
+    // Made in the page builder: what is shown, and in which order. The rest is what it can show.
+    pageSections,
+    // The price and speeds before the customer chooses anything.
+    quote,
     documents: pickClosest(content.documents),
     sections: mergeSections(content.sections),
     faqs: pickClosest(content.faqs),
@@ -444,6 +484,7 @@ const placeMeta = (kind, { name, description, seoTitle, seoDescription }) => ({
   isIndexed: true,
 });
 
+const PLACE_KINDS = { countries: 'COUNTRY', states: 'STATE', cities: 'CITY' };
 const PLACE_CHOICES = {
   countries: ({ id }) => ({ countryId: id }),
   states: ({ id, countryId }) => ({ originCountryId: countryId, stateId: id }),
@@ -456,11 +497,30 @@ const PLACE_CHOICES = {
 
 /** A destination, or an issuing state or city, with the services offered for it. */
 export async function getPlacePage(kind, slug) {
-  const { seoTitle, seoDescription, ...place } = await findPublicPlace(kind, slug);
+  const place = await findPublicPlace(kind, slug);
+  const target = { kind: PLACE_KINDS[kind], ...PLACE_CHOICES[kind](place) };
+  return toPlacePage(kind, place, getPublishedSections(target));
+}
+
+/** pageKind: COUNTRY, STATE or CITY. names: the place, under country, state or city. */
+export async function previewPlacePage(pageKind, names, sections) {
+  const kind = Object.keys(PLACE_KINDS).find((key) => PLACE_KINDS[key] === pageKind);
+  const { id } = names[pageKind.toLowerCase()];
+  return toPlacePage(kind, await repository.findPlacePageById(kind, id), sections);
+}
+
+async function toPlacePage(kind, { seoTitle, seoDescription, ...place }, sections) {
   const choices = PLACE_CHOICES[kind](place);
-  const offers = await repository.findVisibleOffers(choices);
+  const [offers, pageSections] = await Promise.all([
+    repository.findVisibleOffers(choices),
+    Promise.resolve(sections).then(withServices),
+  ]);
   return {
     ...place,
+    kind,
+    pageSections,
+    // What the cost calculator starts with.
+    choices,
     services: offers
       .filter((offer) => offerOf(offer)(choices))
       .map(({ id, name, slug: serviceSlug, icon, type, summary, hasMappings }) => ({

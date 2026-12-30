@@ -4,8 +4,9 @@ import { get, set, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { Button } from '../ui/Button.jsx';
 import { CONTROL } from './controlStyles.js';
 import { ChecklistPicker, IconPicker, ImagePicker, TreePicker } from './pickers.jsx';
+import { RowsControl } from './RowsControl.jsx';
 
-const EMPTY = { checkbox: false, checklist: [], items: [] };
+const EMPTY = { checkbox: false, checklist: [], items: [], rows: [] };
 const emptyValue = (field) => field.initial ?? EMPTY[field.kind] ?? '';
 
 /** Names may be nested, such as "answers.id". */
@@ -106,6 +107,7 @@ function Control({ field, options, control, register, error }) {
   const { kind = 'text', name, label, hint, optional } = field;
 
   if (kind === 'items') return <ItemsControl {...{ field, control, register, error }} />;
+  if (kind === 'rows') return <RowsControl {...{ field, control, register, error }} />;
 
   if (kind === 'checkbox') {
     return (
@@ -183,7 +185,7 @@ function Control({ field, options, control, register, error }) {
  *
  * Field: { name, label, kind?, inputType?, options?, filterOption?, hint?, optional?, initial?,
  *          emptyLabel?, isDisabled?, showIf? }
- * kind:  text (default), textarea, select, checkbox, items, or one of pickers.jsx: checklist, tree,
+ * kind:  text (default), textarea, select, checkbox, items, rows (RowsControl.jsx), or one of pickers.jsx: checklist, tree,
  *        icon and image. "heading" is only a title between fields.
  * filterOption(option, values, options) narrows the options using the other values in the form.
  *
@@ -201,6 +203,7 @@ export function RecordForm({
     control,
     register,
     handleSubmit,
+    clearErrors,
     setError,
     formState: { errors, isSubmitting },
   } = useForm({
@@ -230,7 +233,15 @@ export function RecordForm({
   };
 
   return (
-    <form onSubmit={handleSubmit(submit)} noValidate className="space-y-5">
+    <form
+      onSubmit={(event) => {
+        // Messages about a whole list would otherwise stop the form from being sent again.
+        clearErrors();
+        return handleSubmit(submit)(event);
+      }}
+      noValidate
+      className="space-y-5"
+    >
       {visible.map((field) => (
         <Control
           key={field.name}

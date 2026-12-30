@@ -66,6 +66,16 @@ export const routes = [
             path,
             lazy: page(() => import('../pages/public/legalization/PlacePage.jsx')),
           })),
+          {
+            // Shown inside the page builder, so it looks exactly like the website.
+            element: <ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} />,
+            children: [
+              {
+                path: PATHS.PAGE_PREVIEW,
+                lazy: page(() => import('../pages/admin/legalization/pageEditor/PagePreview.jsx')),
+              },
+            ],
+          },
           { path: PATHS.UNAUTHORIZED, element: <UnauthorizedPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],

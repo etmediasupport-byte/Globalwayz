@@ -2,7 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
 
 /** Render it only while open. The browser traps focus and closes it on Escape. */
-export function Modal({ title, onClose, children }) {
+export function Modal({ title, onClose, isWide = false, children }) {
   const ref = useRef(null);
   const titleId = useId();
 
@@ -20,7 +20,7 @@ export function Modal({ title, onClose, children }) {
         event.preventDefault();
         onClose();
       }}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-xl bg-white p-5 text-primary backdrop:bg-primary/60 sm:p-7"
+      className={`m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-xl bg-white p-5 text-primary backdrop:bg-primary/60 sm:p-7 ${isWide ? 'max-w-6xl' : 'max-w-xl'}`}
     >
       <div className="mb-5 flex items-center justify-between gap-4">
         <h2 id={titleId} className="text-2xl font-bold">

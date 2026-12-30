@@ -36,6 +36,12 @@ function toAnswerField(field, fields) {
   };
 }
 
+/** Whether the service offers a processing option there: its most specific change decides. */
+function isAvailable({ isForAllServices, times }, values) {
+  const own = times.filter(({ serviceId }) => serviceId === values.serviceId);
+  return own.find((time) => isClosest(time, own, values))?.isAvailable ?? isForAllServices;
+}
+
 const select = (name, label, options, emptyLabel, extra) => ({
   name,
   label,
@@ -73,19 +79,15 @@ export const APPLICATION_FIELDS = [
   }),
   { name: 'deliveryAddress', label: 'Address', kind: 'textarea', optional: true },
   { name: 'optionsHeading', label: 'Options', kind: 'heading' },
-  select('processingTimeId', 'Speed', 'processingTimes', 'Lowest price', {
-    // For each name, only the time of the most specific place can be chosen.
-    filterOption: (time, values, times) =>
-      time.serviceId === values.serviceId &&
-      (time.isActive || time.id === values.processingTimeId) &&
-      isClosest(
-        time,
-        times.filter(
-          (other) =>
-            other.isActive && other.serviceId === time.serviceId && other.name === time.name,
-        ),
-        values,
-      ),
+  {
+    name: 'documentCount',
+    label: 'Number of documents',
+    inputMode: 'numeric',
+    initial: 1,
+  },
+  select('processingOptionId', 'Speed', 'processingOptions', 'Lowest price', {
+    filterOption: (option, values) =>
+      option.id === values.processingOptionId || (option.isActive && isAvailable(option, values)),
     showIf: ({ serviceId }) => Boolean(serviceId),
   }),
   select('translationOptionId', 'Translation', 'translationOptions', 'No translation'),

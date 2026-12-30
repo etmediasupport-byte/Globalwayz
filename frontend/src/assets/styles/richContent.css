@@ -1,0 +1,183 @@
+/* Text from the page editor, on the website and inside the editor itself. */
+@layer components {
+  .rich-content {
+    /* Large text follows the width of the text, not of the window. See cms.sanitize.js. */
+    container-type: inline-size;
+    font-size: 1.0625rem;
+    line-height: 1.7;
+    overflow-wrap: break-word;
+  }
+
+  .rich-content > :first-child {
+    margin-top: 0;
+  }
+
+  .rich-content > :last-child {
+    margin-bottom: 0;
+  }
+
+  .rich-content :is(h1, h2, h3, h4, h5, h6) {
+    margin: 1.8em 0 0.6em;
+    font-family: var(--font-display);
+    font-weight: 700;
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+
+  .rich-content h1 {
+    font-size: clamp(1.875rem, 1.6rem + 1.9cqi, 2.5rem);
+    font-weight: 800;
+  }
+
+  .rich-content h2 {
+    font-size: clamp(1.5rem, 1.35rem + 1.1cqi, 1.875rem);
+    font-weight: 800;
+  }
+
+  .rich-content h3 {
+    font-size: clamp(1.25rem, 1.2rem + 0.5cqi, 1.4375rem);
+  }
+
+  .rich-content h4 {
+    font-size: 1.1875rem;
+  }
+
+  .rich-content h5 {
+    font-size: 1.0625rem;
+  }
+
+  .rich-content h6 {
+    color: var(--color-muted);
+    font-size: 1rem;
+  }
+
+  .rich-content :is(p, ul, ol, blockquote) {
+    margin: 0 0 1.1em;
+  }
+
+  /* An empty line on purpose keeps its height, as it does in the editor. */
+  .rich-content p:empty::before {
+    content: '\00a0';
+  }
+
+  .rich-content > p:last-child:empty {
+    display: none;
+  }
+
+  .rich-content :is(ul, ol) {
+    padding-left: 1.6em;
+  }
+
+  .rich-content ul {
+    list-style: disc;
+  }
+
+  .rich-content ul ul {
+    list-style: circle;
+  }
+
+  .rich-content ol {
+    list-style: decimal;
+  }
+
+  .rich-content ol ol {
+    list-style: lower-alpha;
+  }
+
+  .rich-content li {
+    margin: 0.35em 0;
+    padding-left: 0.25em;
+  }
+
+  .rich-content li::marker {
+    color: var(--secondary);
+    font-weight: 600;
+  }
+
+  .rich-content li > :is(p, ul, ol) {
+    margin: 0;
+  }
+
+  .rich-content li > p + p {
+    margin-top: 0.6em;
+  }
+
+  .rich-content a {
+    color: var(--secondary);
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+  }
+
+  .rich-content a:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  .rich-content strong {
+    font-weight: 700;
+  }
+
+  .rich-content blockquote {
+    padding: 1.1em 1.4em;
+    border-radius: 0.75rem;
+    background: var(--color-mist);
+    font-size: 1.125em;
+  }
+
+  .rich-content blockquote > :last-child {
+    margin-bottom: 0;
+  }
+
+  .rich-content hr {
+    margin: 2.2em 0;
+    border: 0;
+    border-top: 1px solid var(--color-line);
+  }
+
+  .rich-content figure {
+    margin: 1.6em 0;
+  }
+
+  .rich-content img {
+    display: inline-block;
+    max-width: 100%;
+    height: auto;
+    border-radius: 0.75rem;
+  }
+
+  /* Wide tables scroll sideways on their own, so the page never does. */
+  .rich-content :is(.table-scroll, .tableWrapper) {
+    margin: 1.6em 0;
+    overflow-x: auto;
+  }
+
+  .rich-content table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+
+  .rich-content :is(th, td) {
+    min-width: 7.5rem;
+    padding: 0.65rem 0.9rem;
+    border: 1px solid var(--color-line);
+    text-align: left;
+    vertical-align: top;
+    /* Whole words only: the table scrolls when it does not fit. */
+    overflow-wrap: normal;
+  }
+
+  .rich-content th {
+    background: var(--color-mist);
+    font-weight: 700;
+  }
+
+  .rich-content :is(th, td) > * {
+    margin-block: 0;
+  }
+
+  .rich-content :is(th, td) > * + * {
+    margin-top: 0.5em;
+  }
+}

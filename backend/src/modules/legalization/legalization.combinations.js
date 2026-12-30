@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../utils/AppError.js';
+import { copiesOfPage } from '../cms/cms.copies.js';
 import { completeOrigin, placeKey } from './legalization.places.js';
 import * as repository from './legalization.repository.js';
 import { mappingKey, RESOURCES } from './legalization.resources.js';
@@ -134,6 +135,7 @@ export async function duplicateMapping(id, input) {
           rows: await copiesFor(resource, from, to),
         })),
       );
+  copies.push({ resource: { model: 'cmsPage' }, rows: await copiesOfPage(source, mapping) });
   await repository.createRows([{ resource: RESOURCES.mappings, rows: [mapping] }, ...copies]);
   return mapping.id;
 }

@@ -2,11 +2,16 @@ import { getPrisma } from '../../config/database.js';
 
 const nameOf = { select: { name: true } };
 const NEWEST_FIRST = [{ createdAt: 'desc' }, { id: 'asc' }];
+const translationNames = { select: { sourceLanguage: true, targetLanguage: true } };
 const ENQUIRY_INCLUDE = {
   service: nameOf,
   country: nameOf,
   originCountry: nameOf,
   state: nameOf,
+  city: nameOf,
+  visaCategory: nameOf,
+  processingOption: nameOf,
+  translationOption: translationNames,
   application: { select: { id: true, number: true } },
 };
 const APPLICATION_INCLUDE = {
@@ -18,8 +23,8 @@ const APPLICATION_INCLUDE = {
   deliveryCountry: nameOf,
   deliveryState: nameOf,
   visaCategory: nameOf,
-  processingTime: nameOf,
-  translationOption: { select: { sourceLanguage: true, targetLanguage: true } },
+  processingOption: nameOf,
+  translationOption: translationNames,
 };
 
 async function list(model, include, { where, skip, take }) {

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import multer from 'multer';
 import { env } from '../../config/env.js';
@@ -25,4 +27,12 @@ export function detectImageExtension(buffer) {
     return 'webp';
   }
   throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Choose a JPEG, PNG or WebP image');
+}
+
+/** Saves an image under a random name, and resolves to that name. */
+export async function saveImage(buffer) {
+  const name = `${randomUUID()}.${detectImageExtension(buffer)}`;
+  await mkdir(PUBLIC_IMAGES, { recursive: true });
+  await writeFile(path.join(PUBLIC_IMAGES, name), buffer, { flag: 'wx' });
+  return name;
 }

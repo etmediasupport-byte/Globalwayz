@@ -25,6 +25,7 @@ import {
   placeParamsSchema,
   publishSchema,
   quoteQuerySchema,
+  simulationQuerySchema,
   slugParamsSchema,
   statusSchema,
 } from './legalization.validation.js';
@@ -81,6 +82,11 @@ adminRouter.get('/statistics', controller.statistics);
 adminRouter.get('/form-fields', controller.formFields);
 adminRouter.get('/email-status', controller.emailStatus);
 adminRouter.get('/quote', validate({ query: adminQuoteQuerySchema }), controller.adminQuote);
+adminRouter.get(
+  '/prices/simulation',
+  validate({ query: simulationQuerySchema }),
+  controller.simulation,
+);
 adminRouter.post('/images', canManage, receiveImage, uploadImage);
 adminRouter.use('/enquiries', enquiriesRouter);
 adminRouter.use('/applications', applicationsRouter);

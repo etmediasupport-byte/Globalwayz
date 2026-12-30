@@ -9,5 +9,6 @@ export const PATHS = Object.freeze({
   PARTNER: '/partner',
   CUSTOMER: '/customer',
   STAFF: '/staff',
+  PAGE_PREVIEW: '/page-preview',
   UNAUTHORIZED: '/unauthorized',
 });

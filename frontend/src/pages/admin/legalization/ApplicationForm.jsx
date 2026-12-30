@@ -27,6 +27,12 @@ export function ApplicationForm({ application, enquiry, onClose }) {
         countryId: enquiry.countryId,
         originCountryId: enquiry.originCountryId,
         stateId: enquiry.stateId,
+        cityId: enquiry.cityId,
+        visaCategoryId: enquiry.visaCategoryId,
+        processingOptionId: enquiry.processingOptionId,
+        translationOptionId: enquiry.translationOptionId,
+        translationPages: enquiry.translationPages,
+        documentCount: enquiry.documentCount,
       };
 
   const save = async (formValues) => {
@@ -52,7 +58,9 @@ export function ApplicationForm({ application, enquiry, onClose }) {
       {references.data && formFields.data && (
         <>
           <p className="mb-5 text-muted">
-            The price is worked out from these choices when you save.
+            {enquiry?.total
+              ? 'The customer was given a price. It stays the same unless you change a choice that affects it.'
+              : 'The price is worked out from these choices when you save.'}
           </p>
           <RecordForm
             fields={[...APPLICATION_FIELDS, ...toAnswerFields(formFields.data)]}

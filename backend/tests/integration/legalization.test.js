@@ -4,14 +4,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../src/modules/auth/auth.service.js', () => ({ getSessionUser: vi.fn() }));
 vi.mock('../../src/modules/legalization/legalization.repository.js');
 vi.mock('../../src/modules/legalization/applications.repository.js');
+vi.mock('../../src/modules/cms/cms.repository.js');
 
 const { createApp } = await import('../../src/app.js');
 const { getSessionUser } = await import('../../src/modules/auth/auth.service.js');
-const { pickPrice } = await import('../../src/modules/legalization/legalization.pricing.js');
 const { isOffered, whyHidden } = await import('../../src/modules/legalization/legalization.places.js');
 const { fillTemplate } = await import('../../src/modules/legalization/legalization.notifications.js');
 const { checkAnswers } = await import('../../src/modules/legalization/applications.validation.js');
 const { applyPageMeta } = await import('../../src/middlewares/serveFrontend.js');
+const pages = await import('../../src/modules/cms/cms.repository.js');
 const applications = await import('../../src/modules/legalization/applications.repository.js');
 const repository = await import('../../src/modules/legalization/legalization.repository.js');
 
@@ -25,6 +26,7 @@ const prismaError = (code) =>
 beforeEach(() => {
   vi.resetAllMocks();
   repository.listItems.mockResolvedValue({ items: [], total: 0 });
+  pages.findPublished.mockResolvedValue([]);
   repository.createItem.mockImplementation(async (resource, data) => data);
   repository.findItem.mockResolvedValue({ id: ID, archivedAt: new Date() });
   repository.createRows.mockImplementation(async (entries) =>
@@ -172,21 +174,21 @@ describe('admin', () => {
     expect((await send('x')).status).toBe(403);
   });
 
-  it('gives prices with the same choices the same key', async () => {
+  it('gives times for the same place the same key', async () => {
     const { body } = await request(app)
-      .post(`${ADMIN}/prices`)
-      .send({ serviceId: ID, stateId: '', countryId: ID, serviceFee: '10', governmentFee: '' });
-    expect(body.item).toMatchObject({ scopeKey: `${ID}:-`, governmentFee: '0' });
+      .post(`${ADMIN}/processing-times`)
+      .send({ serviceId: ID, processingOptionId: ID, stateId: '', countryId: ID, extraFee: '' });
+    expect(body.item).toMatchObject({ scopeKey: `${ID}:-`, extraFee: null, daysMin: null });
   });
 
   it.each([
-    ['prices', { serviceId: ID, serviceFee: '-1' }, 'body.serviceFee'],
+    ['processing-options', { name: 'Express', daysMin: '5', daysMax: '2' }, 'body.daysMax'],
+    ['processing-options', { name: 'Express', daysMin: '', daysMax: 2 }, 'body.daysMin'],
     [
       'processing-times',
-      { serviceId: ID, name: 'Express', daysMin: '5', daysMax: '2' },
+      { serviceId: ID, processingOptionId: ID, daysMin: '', daysMax: 2 },
       'body.daysMax',
     ],
-    ['processing-times', { serviceId: ID, name: 'Express', daysMin: '', daysMax: 2 }, 'body.daysMin'],
     ['reviews', { customerName: 'A', text: 'B', rating: 6 }, 'body.rating'],
     ['fields', { type: 'SELECT', label: 'Copies' }, 'body.optionListId'],
     ['countries', { name: 'India', isoCode: 'IND' }, 'body.isoCode'],
@@ -292,18 +294,6 @@ describe('prices', () => {
     expect(whyHidden({ ...LIVE, isPublished: false }, row('uae'))).toBe('The service is a draft');
   });
 
-  it('uses the most specific price', () => {
-    const general = { countryId: null, stateId: null };
-    const state = { countryId: null, stateId: 's' };
-    const country = { countryId: 'c', stateId: null };
-    const both = { countryId: 'c', stateId: 's' };
-
-    expect(pickPrice([])).toBeNull();
-    expect(pickPrice([general])).toBe(general);
-    expect(pickPrice([general, state, country])).toBe(country);
-    expect(pickPrice([country, both, general])).toBe(both);
-  });
-
   it('hides services that are not published', async () => {
     repository.findVisibleServiceBySlug.mockResolvedValue(null);
     const response = await request(app).get('/api/v1/legalization/services/hidden/quote');
@@ -360,7 +350,7 @@ describe('combinations', () => {
     repository.countItems.mockImplementation(async ({ model }) => (model === 'legalizationFaq' ? 1 : 0));
     repository.findRows.mockImplementation(async ({ model }) =>
       ['legalizationFaq', 'legalizationPrice'].includes(model)
-        ? [{ id: 'old', serviceId: SERVICE, countryId: UAE, serviceFee: '5', scopeKey: `${UAE}:-` }]
+        ? [{ id: 'old', serviceId: SERVICE, countryId: UAE, charges: [], startsOn: null }]
         : [],
     );
     const response = await request(app)
@@ -372,7 +362,7 @@ describe('combinations', () => {
       'legalizationServiceMapping',
       'legalizationPrice',
     ]);
-    expect(entries[1].rows[0]).toMatchObject({ id: undefined, countryId: FRANCE, scopeKey: `${FRANCE}:-` });
+    expect(entries[1].rows[0]).toMatchObject({ id: undefined, countryId: FRANCE, charges: [] });
   });
 });
 
@@ -406,6 +396,9 @@ describe('content inheritance', () => {
     repository.findOffer.mockResolvedValue({ hasMappings: true, mappings: [mapping] });
     repository.findPlaces.mockResolvedValue({ country: uae, originCountry: null, state: null, city: null });
     repository.findServiceSeo.mockResolvedValue([]);
+    repository.findMatchingPrices.mockResolvedValue([]);
+    repository.findActiveProcessingOptions.mockResolvedValue([]);
+    repository.findMatchingProcessingTimes.mockResolvedValue([]);
     repository.findActiveFields.mockResolvedValue([
       { id: 'everyone', serviceId: null },
       { id: 'service', ...row('service', null, null), serviceId: 's' },
@@ -449,6 +442,37 @@ describe('content inheritance', () => {
     expect(ids(body.service.fields)).toEqual(['everyone', 'uae']);
     expect(ids(body.service.countries)).toEqual(['uae']);
     expect(body.service.meta.title).toBe('Degree for UAE | Globalwayz');
+  });
+
+  it('shows the standard sections until a page is published', async () => {
+    const types = async () =>
+      (await open('?destination=uae')).body.service.pageSections.map(({ type }) => type);
+    expect(await types()).toEqual([
+      'hero', 'overview', 'related', 'eligibility', 'documents', 'steps', 'timeline', 'faqs',
+      'reviews', 'contact',
+    ]);
+    pages.findPublished.mockResolvedValue([{ id: 'p' }]);
+    pages.findPublishedDocument.mockResolvedValue({
+      type: 'page',
+      sections: [
+        { id: 'a', type: 'contact' },
+        { id: 'b', type: 'hero', isVisible: false },
+        { id: 'c', type: 'faqs' },
+      ],
+    });
+    expect(await types()).toEqual(['contact', 'faqs']);
+  });
+
+  it('adds the chosen services to a section, in their order and only while visible', async () => {
+    const [first, second, hidden] = [1, 2, 3].map((n) => `${ID.slice(0, -1)}${n}`);
+    pages.findPublished.mockResolvedValue([{ id: 'p' }]);
+    pages.findPublishedDocument.mockResolvedValue({
+      type: 'page',
+      sections: [{ id: 'a', type: 'related', serviceIds: [second, hidden, first] }],
+    });
+    repository.findVisibleServices.mockResolvedValue([{ id: first }, { id: second }]);
+    const { body } = await open();
+    expect(ids(body.service.pageSections[0].services)).toEqual([second, first]);
   });
 
   it('has pages only for published combinations of active places', async () => {

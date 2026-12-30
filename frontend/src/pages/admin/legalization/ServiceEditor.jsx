@@ -3,10 +3,12 @@ import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { RecordForm } from '../../../components/forms/RecordForm.jsx';
+import { ButtonLink } from '../../../components/ui/ButtonLink.jsx';
 import { LoadError } from '../../../components/ui/LoadError.jsx';
 import { ToggleButton } from '../../../components/ui/ToggleButton.jsx';
 import { PATHS } from '../../../constants/paths.js';
 import { getItem, saveItem } from '../../../services/legalizationService.js';
+import { pageEditorPath } from '../../../utils/pageTarget.js';
 import { copyOf } from './copyOf.js';
 import { ResourceManager } from './ResourceManager.jsx';
 import { LEGALIZATION_RESOURCES } from './resources.js';
@@ -17,8 +19,12 @@ const { fields: FIELDS, toValues } = LEGALIZATION_RESOURCES.services;
 
 const TABS = [
   { id: 'details', label: 'Details' },
-  { id: 'prices', label: 'Pricing' },
-  { id: 'processing-times', label: 'Processing options' },
+  { id: 'prices', label: 'Pricing rules' },
+  {
+    id: 'processing-times',
+    label: 'Processing times',
+    note: 'Change a processing option for this service only. The options themselves are under Processing Time.',
+  },
   { id: 'mappings', label: 'Mapping' },
   {
     id: 'fields',
@@ -126,6 +132,13 @@ export function ServiceEditor({ id }) {
               {label}
             </ToggleButton>
           ))}
+          <ButtonLink
+            variant="outline"
+            className="bg-white"
+            to={pageEditorPath({ kind: 'SERVICE', serviceId: id })}
+          >
+            Edit the page
+          </ButtonLink>
         </div>
       )}
       {isReady && isNew && (

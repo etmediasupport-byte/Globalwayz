@@ -126,9 +126,64 @@ Three places are never mixed up:
   reviews and SEO can each be set for the service, an origin, a destination, or both together. The
   most specific level wins, and a destination beats an origin. The rules are in
   `legalization.places.js`, with a small copy for forms in `frontend/src/utils/places.js`.
-- Heroes are merged part by part and processing times by name. Everything else is replaced as a whole.
+- Heroes are merged part by part and processing times by option. Everything else is replaced as a whole.
 - Pages: `/legalization/<service>/<destination>/<country>/<state>/<city>` (the places after the
   destination are optional), `/destinations/<country>` and `/issued-in/<state>/<city>`.
+
+#### Prices and processing times
+
+`legalization.pricing.js` is the only place where prices are worked out. The browser sends choices and
+shows the answer; amounts in a request are ignored.
+
+- **Processing options** (Normal, Express, …) are shared by all services. `legalization_processing_times`
+  changes the time, charge or availability of one for a service or place.
+- **Pricing rules** (`legalization_prices`) belong to a service, and optionally to a destination, issuing
+  place, processing option, number of documents and period. Days follow Indian time.
+- **Priority:** destination, then issuing state, issuing country and processing option. Two published
+  rules for the same choices may not overlap in documents and days. This is checked in the
+  transaction that saves them, while the service is locked (`withoutConflict` in the repository).
+- **Charges** are per document, per application or, for translations, per page. A processing or
+  translation fee in a rule replaces the standard charge of that option.
+- **Order:** charges, minus discounts, plus taxes on the taxable charges. Everything is calculated in
+  hundredths with BigInt (`utils/money.js`), so only currencies with two decimals are supported.
+- **Custom quote:** used when the rule says so, no rule fits, the rule has no charge above zero, or its
+  charges are in different currencies. Customers never see a price of zero.
+- **Simulator:** compares the published rules with the drafts, for any day, and says why each rule is
+  or is not used.
+- **Saved prices:** requests for a quote and applications keep the breakdown in `quote` and a copy of
+  the rule and options in `pricing_snapshot`. An application made from a request keeps its price while
+  the choices stay the same.
+
+#### Page builder
+
+Builds the page of every service, country, state, city and combination from sections. Open it from
+those lists, or from Page Content Management. The code is in `backend/src/modules/cms` and
+`frontend/src/pages/admin/legalization/pageEditor`.
+
+- **Sections:** 15 types, in any number and order. A new type needs a schema in `cms.sections.js`, a
+  description in `constants/sectionTypes.js` and an entry in `components/sections/registry.js`.
+- **Website:** `SectionRenderer.jsx` draws every page. Hidden and empty sections are left out
+  completely. Without a published page customers see `STANDARD_PAGE` from `cms.sections.js`.
+- **Managed content:** sections such as documents, prices and questions can show the records managed
+  elsewhere for the service and place, followed by their own entries.
+- **Backgrounds:** use `text-primary`, `text-muted` and `text-background` inside sections. The
+  `on-dark` and `on-light` classes in `index.css` change what these mean.
+- **Preview:** `/page-preview` draws the draft with the same components, for admins only. It sends no
+  enquiries.
+- **Storage:** `cms_pages` keeps the draft and the published sections as JSON, with formatted texts as
+  TipTap JSON and HTML. `cms_page_revisions` is the history: the newest 100 versions, and every published one.
+- **Safety:** the text editor (TipTap) sends only JSON. `cms.document.js` accepts the nodes, marks and values it
+  knows and makes the HTML itself; `cms.sanitize.js` then applies a strict allowlist. Never store or
+  show HTML that did not pass both. To add an editor feature, change `extensions.js` and both files.
+- **Inheritance:** customers see the published page of the closest place, using the same order as the
+  other content, with the issuing city as an extra level. A city without a page shows its state's.
+- **Saving:** drafts save themselves. Every save names the version it changed, so two people cannot
+  overwrite each other unnoticed.
+- **Word import:** `.docx` up to 10 MB, converted with Mammoth.js. It leaves out colours and sizes, so
+  `cms.import.js` adds them. Page headers and footers, text boxes, columns and fonts are not kept.
+- **Images:** JPEG, PNG or WebP up to 5 MB, stored with the other website images. Images on other
+  websites are not accepted. Unused images are not deleted, because old versions may need them.
+- **Styles:** `frontend/src/assets/styles/richContent.css` is shared by the website and the editor.
 
 Emails need `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM`.
 Without them nothing is sent. Each email is also off until it is activated in Notification Settings.

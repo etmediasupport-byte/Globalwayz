@@ -1,8 +1,8 @@
 import * as service from './applications.service.js';
 
 export async function submitEnquiry(req, res) {
-  await service.submitEnquiry(req.validated.body);
-  res.status(201).json({ success: true });
+  const quote = await service.submitEnquiry(req.validated.body);
+  res.status(201).json({ success: true, ...(quote && { quote }) });
 }
 
 export async function listEnquiries(req, res) {
