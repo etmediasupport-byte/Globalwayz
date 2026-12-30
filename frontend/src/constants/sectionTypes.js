@@ -9,6 +9,7 @@ import {
   Link2,
   ListChecks,
   ListOrdered,
+  Megaphone,
   MessageCircle,
   PanelLeft,
   Route,
@@ -27,6 +28,7 @@ const DURATION = { name: 'duration', label: 'Time it takes', placeholder: '3 to 
  *
  * autoTitle: used while the title is empty
  * records:   what the section can take from elsewhere in the dashboard
+ * isShared:  without entries of its own, it shows those of the standard page
  * items:     its repeating entries. New entries start with initial.
  */
 export const SECTION_TYPES = Object.freeze([
@@ -78,6 +80,7 @@ export const SECTION_TYPES = Object.freeze([
     name: 'How it works',
     icon: Route,
     hint: 'A short overview in a few stages, side by side.',
+    isShared: true,
     autoTitle: 'How it works',
     items: { name: 'Stages', one: 'stage', fields: [TITLE, TEXT, ICON] },
   },
@@ -127,6 +130,7 @@ export const SECTION_TYPES = Object.freeze([
     name: 'Benefits and why choose us',
     icon: ThumbsUp,
     hint: 'Reasons to choose Globalwayz.',
+    isShared: true,
     autoTitle: 'Why choose us',
     items: { name: 'Benefits', one: 'benefit', fields: [TITLE, TEXT, ICON] },
   },
@@ -150,7 +154,7 @@ export const SECTION_TYPES = Object.freeze([
     icon: CircleHelp,
     hint: 'Questions that open to show the answer.',
     autoTitle: 'Questions and answers',
-    records: 'the questions set for this service and place',
+    records: 'the questions set for this service and place, or the general ones of the main page',
     items: {
       name: 'Questions',
       one: 'question',
@@ -166,7 +170,7 @@ export const SECTION_TYPES = Object.freeze([
     icon: Star,
     hint: 'What customers say.',
     autoTitle: 'What customers say',
-    records: 'the reviews set for this service and place',
+    records: 'the reviews set for this service and place, or the general ones of the main page',
     items: {
       name: 'Reviews',
       one: 'review',
@@ -184,13 +188,20 @@ export const SECTION_TYPES = Object.freeze([
     icon: Link2,
     hint: 'Links to other services and places.',
     autoTitle: 'Related services',
-    records: 'links to the documents, destinations and places that belong to this page',
+    records: 'links to the documents, destinations and places of this page, and to services of the same category',
+  },
+  {
+    id: 'cta',
+    name: 'Apply Now and Contact',
+    icon: Megaphone,
+    hint: 'A band with buttons to apply and to ask a question.',
+    autoTitle: 'Ready to apply?',
   },
   {
     id: 'contact',
-    name: 'Contact and Apply Now',
+    name: 'Question form',
     icon: MessageCircle,
-    hint: 'A form for questions, and buttons to apply.',
+    hint: 'A form for questions, with buttons if you like.',
     autoTitle: 'Ask us a question',
   },
 ]);

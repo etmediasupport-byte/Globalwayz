@@ -44,7 +44,8 @@ export async function createMappings({ isPublished, ...chosen }) {
   const unique = (ids) => [...new Set(ids)];
   const services = unique(chosen.serviceIds);
   const countries = unique(chosen.countryIds);
-  const visaCategories = chosen.visaCategoryIds.length > 0 ? unique(chosen.visaCategoryIds) : [null];
+  const visaCategories =
+    chosen.visaCategoryIds.length > 0 ? unique(chosen.visaCategoryIds) : [null];
 
   const total = services.length * countries.length * origins.length * visaCategories.length;
   if (total > MAX_COMBINATIONS) {

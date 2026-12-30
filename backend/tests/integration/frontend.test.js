@@ -1,9 +1,11 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import express from 'express';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
+import { serveFrontend } from '../../src/middlewares/serveFrontend.js';
 
 let directory;
 let app;
@@ -25,6 +27,17 @@ describe('frontend hosting', () => {
     expect(response.status).toBe(200);
     expect(response.text).toContain('id="root"');
     expect(response.headers['cache-control']).toBe('no-cache');
+  });
+
+  it('says with its status when a page of the database does not exist', async () => {
+    const strict = express().use(
+      serveFrontend(directory, { getPageMeta: async (page) => (page === '/gone' ? null : undefined) }),
+    );
+    const open = (url) => request(strict).get(url).set('Accept', 'text/html');
+    const gone = await open('/gone');
+    expect(gone.status).toBe(404);
+    expect(gone.text).toContain('id="root"');
+    expect((await open('/login')).status).toBe(200);
   });
 
   it('caches hashed assets permanently', async () => {

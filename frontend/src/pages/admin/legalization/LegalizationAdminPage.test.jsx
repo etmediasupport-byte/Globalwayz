@@ -67,7 +67,15 @@ beforeEach(() => {
       { id: 'p2', name: 'Express', isActive: true, isForAllServices: false, times: [] },
     ],
     translationOptions: [],
-    optionLists: [{ id: 'l1', name: 'Copies' }],
+    languages: [],
+    options: [
+      { id: 'o1', optionListId: 'l1', name: 'Copies: Two', isActive: true },
+      { id: 'o2', optionListId: 'l2', name: 'Delivery: Courier', isActive: true },
+    ],
+    optionLists: [
+      { id: 'l1', name: 'Copies', key: null, description: null },
+      { id: 'l2', name: 'Delivery', key: 'DELIVERY_METHOD', description: null },
+    ],
   });
 });
 afterEach(() => {

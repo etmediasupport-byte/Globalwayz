@@ -1,12 +1,12 @@
 import { Badge } from '../../../../components/ui/Badge.jsx';
 import { listPages } from '../../../../services/cmsService.js';
 import { formatDateTime } from '../../../../utils/dates.js';
-import { PAGE_KINDS } from '../../../../utils/pageTarget.js';
+import { ALL_KINDS } from '../../../../utils/pageTarget.js';
 
 export const pagesQuery = { queryKey: ['cms', 'pages'], fetchPage: listPages };
 
 export const pageFilters = [
-  { name: 'kind', label: 'About', options: PAGE_KINDS },
+  { name: 'kind', label: 'About', options: ALL_KINDS },
   {
     name: 'status',
     label: 'Status',
@@ -19,7 +19,7 @@ export const pageFilters = [
 
 export const pageColumns = [
   { label: 'Page', render: ({ title }) => title },
-  { label: 'About', render: ({ kind }) => PAGE_KINDS.find(({ id }) => id === kind).name },
+  { label: 'About', render: ({ kind }) => ALL_KINDS.find(({ id }) => id === kind).name },
   {
     label: 'Status',
     render: ({ isPublished, hasUnpublishedChanges }) => (

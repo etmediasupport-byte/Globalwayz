@@ -67,6 +67,26 @@ export function SectionForm({ section, suggestions, onChange, onImport }) {
             hint={`This adds ${type.records}. It always follows the service and place of the page.`}
           />
         )}
+        {section.type === 'cta' && (
+          <div>
+            <CheckField
+              label="Show “Apply now”"
+              {...field('showsApply')}
+              hint="Goes to the calculator of this page, or to the application page without one."
+            />
+            <CheckField
+              label="Show “Contact us”"
+              {...field('showsContact')}
+              hint="Goes to the question form of this page, or to the contact page without one."
+            />
+          </div>
+        )}
+        {type.isShared && section.items.length === 0 && (
+          <p className="rounded-lg bg-mist p-4">
+            Without entries, customers see those of the published standard page. On the standard page
+            itself, an empty section is left out.
+          </p>
+        )}
         {section.type === 'contact' && (
           <CheckField
             label="Show the form for questions"

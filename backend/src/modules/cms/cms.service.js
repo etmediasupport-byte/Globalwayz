@@ -8,16 +8,21 @@ import {
   previewServicePage,
   toPage,
 } from '../legalization/legalization.service.js';
-import { findClosestPage, getPublishedSections } from './cms.published.js';
+import {
+  findClosestPage,
+  findTemplate,
+  getPublishedSections,
+  toShownSections,
+} from './cms.published.js';
 import * as repository from './cms.repository.js';
 import {
   assertPublishable,
   cleanPage,
   completePage,
   STANDARD_PAGE,
-  toPublicSections,
+  startingPage,
 } from './cms.sections.js';
-import { resolveTarget, titleOf } from './cms.target.js';
+import { isTemplate, resolveTarget, titleOf } from './cms.target.js';
 
 /** While someone is typing, a version is added to the history this often. */
 const HISTORY_INTERVAL_MS = 10 * 60 * 1000;
@@ -50,9 +55,10 @@ const toListItem = (page) => {
 export async function getPage(input) {
   const { target, title, path, stateId } = await resolveTarget(input);
   const page = await repository.findPage({ targetKey: target.targetKey });
-  const [inherited, meta] = await Promise.all([
+  const [inherited, meta, template] = await Promise.all([
     findClosestPage({ ...target, stateId }, { exceptId: page?.id }),
     path && getPageMeta(path),
+    isTemplate(target) ? null : findTemplate(target.kind),
   ]);
   return {
     title,
@@ -61,9 +67,21 @@ export async function getPage(input) {
     isReachable: Boolean(meta),
     page: page && { ...toState(page), document: completePage(page.draftDocument) },
     // Where a new page starts.
-    standard: STANDARD_PAGE,
+    standard: template ? startingPage(template) : STANDARD_PAGE,
     inherited: inherited ? toListItem(inherited) : null,
   };
+}
+
+/** A standard page belongs to no address, so it is shown with an example. */
+async function previewTemplate(kind, sections) {
+  const { serviceId, countryId } = await repository.findExamples();
+  if (kind === 'SERVICE_TEMPLATE' && serviceId) {
+    return { service: await previewServicePage({ serviceId }, sections) };
+  }
+  if (kind === 'PLACE_TEMPLATE' && countryId) {
+    return { place: await previewPlacePage('COUNTRY', { country: { id: countryId } }, sections) };
+  }
+  throw new AppError(409, 'NO_EXAMPLE', 'Add a service or country first, to preview this page with it');
 }
 
 /**
@@ -72,6 +90,7 @@ export async function getPage(input) {
  */
 export async function previewPage({ revisionId, ...input }) {
   const { target, names, stateId } = await resolveTarget(input);
+  const isStandard = isTemplate(target);
   const page = await repository.findPage({ targetKey: target.targetKey });
   let document = page?.draftDocument;
   if (revisionId) {
@@ -80,8 +99,9 @@ export async function previewPage({ revisionId, ...input }) {
     ({ document } = revision);
   }
   const sections = document
-    ? toPublicSections(document)
+    ? await toShownSections(document, target.kind)
     : await getPublishedSections({ ...target, stateId });
+  if (isStandard) return previewTemplate(target.kind, sections);
   return target.kind === 'SERVICE'
     ? { service: await previewServicePage(target, sections) }
     : { place: await previewPlacePage(target.kind, names, sections) };

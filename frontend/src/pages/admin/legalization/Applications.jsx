@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Eye, History, Pencil, Plus } from 'lucide-react';
+import { Archive, ArchiveRestore, ClipboardList, Eye, History, Pencil, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Modal } from '../../../components/modals/Modal.jsx';
@@ -11,6 +11,7 @@ import { formatDateTime } from '../../../utils/dates.js';
 import { formatMoney } from '../../../utils/money.js';
 import { ApplicationDetails } from './ApplicationDetails.jsx';
 import { ApplicationForm } from './ApplicationForm.jsx';
+import { FilledFormDialog } from './FilledForm.jsx';
 import { StatusBadge } from './StatusBadge.jsx';
 import { APPLICATION_STATUSES, ARCHIVED } from './statuses.js';
 import { LEGALIZATION_KEY, useChange, useReferences } from './useLegalization.js';
@@ -32,7 +33,7 @@ const COLUMNS = [
 export function Applications() {
   const navigate = useNavigate();
   const references = useReferences();
-  const [open, setOpen] = useState(null); // { mode: add | edit | view, row }
+  const [open, setOpen] = useState(null); // { mode: add | edit | view | form, row }
   const close = () => setOpen(null);
   const archive = useChange(({ row }) => setItemArchived('applications', row.id, !row.archivedAt));
 
@@ -70,11 +71,18 @@ export function Applications() {
               }
             />
             {!row.archivedAt && (
-              <IconButton
-                label={`Edit ${row.reference}`}
-                icon={Pencil}
-                onClick={() => setOpen({ mode: 'edit', row })}
-              />
+              <>
+                <IconButton
+                  label={`Edit ${row.reference}`}
+                  icon={Pencil}
+                  onClick={() => setOpen({ mode: 'edit', row })}
+                />
+                <IconButton
+                  label={`Form of ${row.reference}`}
+                  icon={ClipboardList}
+                  onClick={() => setOpen({ mode: 'form', row })}
+                />
+              </>
             )}
             <IconButton
               label={`${row.archivedAt ? 'Restore' : 'Archive'} ${row.reference}`}
@@ -92,6 +100,7 @@ export function Applications() {
           <ApplicationDetails application={open.row} />
         </Modal>
       )}
+      {open?.mode === 'form' && <FilledFormDialog application={open.row} onClose={close} />}
       {(open?.mode === 'add' || open?.mode === 'edit') && (
         <ApplicationForm application={open.row} onClose={close} />
       )}

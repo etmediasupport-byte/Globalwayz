@@ -1,70 +1,33 @@
-import { useQuery } from '@tanstack/react-query';
-import { useId, useState } from 'react';
-import { getLegalizationService } from '../../services/legalizationService.js';
+import { CalendarClock, Files, IndianRupee } from 'lucide-react';
 import { imageUrl } from '../../utils/images.js';
 import { sectionBackground } from '../../utils/sectionBackground.js';
-import { CONTROL } from '../forms/controlStyles.js';
 import { CountryFlag } from '../legalization/CountryFlag.jsx';
-import { PriceCalculator } from '../legalization/PriceCalculator.jsx';
+import { QuoteCalculator } from '../legalization/QuoteCalculator.jsx';
 import { ServiceIcon } from '../legalization/ServiceIcon.jsx';
 import { LightBox, SectionButtons, SectionImages } from './SectionParts.jsx';
 
-/** On the page of a place the customer chooses the service first. */
-function PlaceCalculator({ services, initial, isPreview, fetchQuote }) {
-  const id = useId();
-  const [slug, setSlug] = useState(services.length === 1 ? services[0].slug : '');
-  const { data, error } = useQuery({
-    queryKey: ['legalization', 'service', slug, {}],
-    queryFn: ({ signal }) => getLegalizationService(slug, {}, { signal }),
-    enabled: Boolean(slug),
-  });
-  return (
-    <>
-      <div className="mb-4">
-        <label htmlFor={id} className="mb-1.5 block font-semibold">
-          Service
-        </label>
-        <select
-          id={id}
-          value={slug}
-          onChange={(event) => setSlug(event.target.value)}
-          className={CONTROL}
-        >
-          <option value="">Choose…</option>
-          {services.map((service) => (
-            <option key={service.id} value={service.slug}>
-              {service.name}
-            </option>
-          ))}
-        </select>
-      </div>
-      {!slug && <p className="text-muted">Choose a service to see its price.</p>}
-      {error && <p className="text-red-700">The price could not be loaded. {error.message}</p>}
-      {slug && !data && !error && <p className="text-muted">Loading…</p>}
-      {data && (
-        <PriceCalculator
-          key={slug}
-          slug={slug}
-          isPreview={isPreview}
-          fetchQuote={(choices, options) => fetchQuote(data, choices, options)}
-          lists={data}
-          initial={initial}
-        />
-      )}
-    </>
-  );
-}
+const FACT_ICONS = { price: IndianRupee, time: CalendarClock, documents: Files };
 
-function CalculatorBox({ calculator }) {
+/** facts: [{ id, label, value }] from the records of the page. */
+function Facts({ facts }) {
+  if (facts.length === 0) return null;
   return (
-    <LightBox className="lg:row-span-2">
-      <h2 className="mb-5 text-2xl font-bold">Check the price</h2>
-      {calculator.services ? (
-        <PlaceCalculator {...calculator} />
-      ) : (
-        <PriceCalculator {...calculator} />
-      )}
-    </LightBox>
+    <dl className="mt-8 flex flex-wrap gap-x-10 gap-y-5 border-t border-line pt-6">
+      {facts.map(({ id, label, value }) => {
+        const Icon = FACT_ICONS[id];
+        return (
+          <div key={id} className="flex items-center gap-3">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-background text-secondary shadow-sm">
+              <Icon aria-hidden="true" className="size-5" strokeWidth={1.8} />
+            </span>
+            <div>
+              <dt className="text-sm text-muted">{label}</dt>
+              <dd className="font-display text-lg leading-tight font-bold">{value}</dd>
+            </div>
+          </div>
+        );
+      })}
+    </dl>
   );
 }
 
@@ -81,9 +44,13 @@ export function HeroSection({ section, data, id, isMain }) {
   const [first, ...more] = shownImages;
 
   return (
-    <section id={id} className={className} style={style}>
+    <section
+      id={id}
+      className={className || 'bg-linear-to-b from-mist to-background'}
+      style={style}
+    >
       <div
-        className={`mx-auto grid max-w-6xl items-start gap-x-14 gap-y-10 px-5 py-10 sm:py-14 ${
+        className={`mx-auto grid max-w-6xl items-start gap-x-14 gap-y-10 px-5 py-10 sm:py-16 ${
           calculator ? 'lg:grid-cols-[1.45fr_1fr]' : first ? 'lg:grid-cols-2' : ''
         }`}
       >
@@ -92,7 +59,7 @@ export function HeroSection({ section, data, id, isMain }) {
             <ServiceIcon name={section.icon} className="mb-4 size-10 text-secondary" />
           )}
           {hero.eyebrow && <p className="font-semibold text-secondary">{hero.eyebrow}</p>}
-          <Title className="flex items-center gap-4 text-4xl leading-tight font-extrabold tracking-tight break-words sm:text-5xl">
+          <Title className="mt-1 flex items-center gap-4 text-4xl leading-tight font-extrabold tracking-tight break-words sm:text-5xl lg:text-[3.5rem]">
             {hero.country && <CountryFlag country={hero.country} className="h-9 w-13" />}
             <span className="min-w-0">{section.title || hero.title}</span>
           </Title>
@@ -104,14 +71,22 @@ export function HeroSection({ section, data, id, isMain }) {
             </p>
           )}
           <SectionButtons buttons={section.buttons} className="mt-8" />
+          <Facts facts={data.facts} />
         </div>
-        {calculator && <CalculatorBox key={data.key} calculator={calculator} />}
+        {calculator && (
+          <LightBox className="min-w-0 overflow-hidden shadow-xl shadow-primary/8 lg:row-span-2">
+            <div aria-hidden="true" className="-mx-5 -mt-5 mb-6 h-1.5 bg-brand sm:-mx-7 sm:-mt-7" />
+            <h2 className="mb-5 text-2xl font-bold">Get Instant Quote and Timeline</h2>
+            <QuoteCalculator key={data.key} {...calculator} />
+          </LightBox>
+        )}
         {first && (
           <div className="min-w-0 space-y-4">
             <img
               src={imageUrl(first.src)}
               alt={first.alt}
-              className="aspect-16/9 w-full rounded-2xl object-cover"
+              fetchPriority="high"
+              className="aspect-16/9 w-full rounded-2xl object-cover shadow-lg shadow-primary/10"
             />
             <SectionImages images={more} />
           </div>

@@ -1,12 +1,15 @@
+import { useState } from 'react';
+import { PATHS } from '../../constants/paths.js';
 import { serviceTypeName } from '../../constants/serviceTypes.js';
 import { RichContent } from '../common/RichContent.jsx';
 import { DestinationList } from '../legalization/DestinationList.jsx';
 import { EnquiryForm } from '../legalization/EnquiryForm.jsx';
 import { PriceBreakdown } from '../legalization/PriceBreakdown.jsx';
-import { QuoteRequest } from '../legalization/QuoteRequest.jsx';
+import { QuoteCalculator } from '../legalization/QuoteCalculator.jsx';
 import { ServiceList } from '../legalization/ServiceList.jsx';
+import { Button } from '../ui/Button.jsx';
 import { Checklist, PointList, ValueList } from './lists.jsx';
-import { LightBox } from './SectionParts.jsx';
+import { LightBox, SectionButtons } from './SectionParts.jsx';
 
 /** The inside of each section. content: what registry.js read for it. */
 
@@ -82,19 +85,35 @@ export function Eligibility({ content: { requirements, legalizationType, items }
   );
 }
 
+/** The calculator opens on request here, because the top of the page usually has it already. */
+function PricingCalculator({ quote, calculator }) {
+  const [isOpen, setIsOpen] = useState(false);
+  if (isOpen) {
+    return (
+      <div className={quote.total ? 'mt-6 border-t border-line pt-6' : ''}>
+        <QuoteCalculator {...calculator} />
+      </div>
+    );
+  }
+  return (
+    <>
+      {!quote.total && (
+        <p className="font-semibold">The price depends on your choices. Tell us what you need.</p>
+      )}
+      <Button className="mt-4 w-full" onClick={() => setIsOpen(true)}>
+        Get your quote
+      </Button>
+    </>
+  );
+}
+
 export function Pricing({ data, content: { quote, items } }) {
   return (
     <div className="space-y-8">
       {quote && (
         <LightBox className="max-w-xl">
           {quote.total && <PriceBreakdown quote={quote} />}
-          <QuoteRequest
-            key={data.key}
-            slug={data.enquiry.slug}
-            isPreview={data.enquiry.isPreview}
-            hasPrice={Boolean(quote.total)}
-            choices={{ ...data.calculator.initial, processingOptionId: quote.processingOptionId }}
-          />
+          <PricingCalculator key={data.key} quote={quote} calculator={data.calculator} />
         </LightBox>
       )}
       {items.length > 0 && <ValueList items={items} valueName="price" />}
@@ -112,6 +131,24 @@ export function Related({ content: { groups, hasOneTitle } }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** The next step, on this page when it has a calculator and a form, and otherwise on their own. */
+export function CallToAction({ data, section: { showsApply, showsContact } }) {
+  const button = (id, label, href, style) => ({ id, label, href, style });
+  return (
+    <SectionButtons
+      className="justify-center"
+      buttons={[
+        ...(showsApply
+          ? [button('apply', 'Apply now', data.hasCalculator ? '#hero' : PATHS.APPLY, 'primary')]
+          : []),
+        ...(showsContact
+          ? [button('contact', 'Contact us', data.hasForm ? '#contact' : PATHS.CONTACT, 'outline')]
+          : []),
+      ]}
+    />
   );
 }
 

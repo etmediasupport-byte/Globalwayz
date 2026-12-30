@@ -3,10 +3,31 @@ import { RecordForm } from '../../../components/forms/RecordForm.jsx';
 import { LoadError } from '../../../components/ui/LoadError.jsx';
 import { EmptyState, Panel } from '../../../components/ui/Panel.jsx';
 import { getFormFields } from '../../../services/legalizationService.js';
-import { toAnswerFields } from './applicationFields.js';
+import { toAnswerFields } from '../../../utils/answerFields.js';
 import { LEGALIZATION_KEY, useReferences } from './useLegalization.js';
 
-const SERVICE = { name: 'serviceId', label: 'Service', kind: 'select', options: 'services' };
+const select = (name, label, options, extra) => ({
+  name,
+  label,
+  kind: 'select',
+  options,
+  emptyLabel: 'Not chosen',
+  filterOption: ({ isActive }) => isActive !== false,
+  ...extra,
+});
+const CHOICES = [
+  select('serviceId', 'Service', 'services', {
+    hint: 'Choose a service and places to see the fields and options for them.',
+  }),
+  select('countryId', 'Destination country', 'countries'),
+  select('originCountryId', 'Issuing country', 'countries'),
+  select('stateId', 'Issuing state', 'states', {
+    filterOption: (state, { originCountryId }) =>
+      state.isActive !== false && state.countryId === originCountryId,
+    showIf: ({ originCountryId }) => Boolean(originCountryId),
+  }),
+  { name: 'fieldsHeading', label: 'Fields', kind: 'heading' },
+];
 
 export function FormPreview() {
   const references = useReferences();
@@ -25,10 +46,7 @@ export function FormPreview() {
       )}
       {data?.length > 0 && (
         <RecordForm
-          fields={[
-            { ...SERVICE, hint: 'Choose a service to include its own fields.' },
-            ...toAnswerFields(data),
-          ]}
+          fields={[...CHOICES, ...toAnswerFields(data)]}
           optionsFor={({ options = [] }) =>
             typeof options === 'string' ? (references.data?.[options] ?? []) : options
           }

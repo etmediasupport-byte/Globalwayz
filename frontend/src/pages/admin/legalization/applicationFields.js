@@ -1,46 +1,17 @@
+import { isOptionOffered } from '../../../utils/options.js';
 import { isClosest } from '../../../utils/places.js';
 
-const INPUTS = {
-  TEXT: {},
-  TEXTAREA: { kind: 'textarea' },
-  NUMBER: { inputMode: 'decimal' },
-  EMAIL: { inputType: 'email' },
-  PHONE: { inputType: 'tel' },
-  DATE: { inputType: 'date' },
-  CHECKBOX: { kind: 'checkbox' },
-  SELECT: { kind: 'select' },
-};
-
-/** Turns fields made in the form builder into RecordForm fields. */
-export const toAnswerFields = (fields) =>
-  fields.map((field) => toAnswerField(field, fields));
-
-function toAnswerField(field, fields) {
-  const { id, serviceId, type, label, helpText, isRequired, options } = field;
-  const sameService = fields.filter((other) => other.serviceId === serviceId);
-  return {
-    ...(type === 'FILE'
-      ? // Shown so the form is complete, but files cannot be sent until uploads are built.
-        { hint: 'File uploads are not available yet.', isDisabled: true }
-      : { hint: helpText }),
-    ...INPUTS[type],
-    name: `answers.${id}`,
-    label,
-    optional: !isRequired,
-    ...(type === 'SELECT' && {
-      options: options.map((option) => ({ id: option.id, name: option.label })),
-    }),
-    // A service's own fields can be replaced by those of a destination or issuing place.
-    showIf: (values) =>
-      !serviceId || (serviceId === values.serviceId && isClosest(field, sameService, values)),
-  };
-}
-
 /** Whether the service offers a processing option there: its most specific change decides. */
-function isAvailable({ isForAllServices, times }, values) {
+function isAvailable(option, values) {
+  const { isForAllServices, times } = option;
   const own = times.filter(({ serviceId }) => serviceId === values.serviceId);
-  return own.find((time) => isClosest(time, own, values))?.isAvailable ?? isForAllServices;
+  return own.find((time) => isClosest(time, own, values))?.isAvailable ??
+    (isForAllServices && isOptionOffered(option, values));
 }
+
+/** Offers an option that was saved before in any case, even if it was changed since. */
+const offered = (isOffered, saved) => (option, values) =>
+  option.id === saved || (option.isActive && isOffered(option, values));
 
 const select = (name, label, options, emptyLabel, extra) => ({
   name,
@@ -51,14 +22,17 @@ const select = (name, label, options, emptyLabel, extra) => ({
   ...extra,
 });
 
-export const APPLICATION_FIELDS = [
+/** saved: the application or enquiry the form starts from. */
+export const applicationFields = (saved = {}) => [
   { name: 'customerName', label: 'Customer name' },
   { name: 'email', label: 'Email', inputType: 'email' },
   { name: 'phone', label: 'Phone', inputType: 'tel', optional: true },
   select('serviceId', 'Service', 'services'),
   { name: 'destinationHeading', label: 'Destination', kind: 'heading' },
   select('countryId', 'Country where the document will be used', 'countries', 'Not chosen'),
-  select('visaCategoryId', 'Visa category', 'visaCategories', 'Not chosen'),
+  select('visaCategoryId', 'Visa category', 'visaCategories', 'Not chosen', {
+    filterOption: offered(isOptionOffered, saved.visaCategoryId),
+  }),
   { name: 'originHeading', label: 'Where the document was issued', kind: 'heading' },
   select('originCountryId', 'Country that issued the document', 'countries', 'Not chosen'),
   select('stateId', 'State that issued the document', 'states', 'Not chosen', {
@@ -86,11 +60,12 @@ export const APPLICATION_FIELDS = [
     initial: 1,
   },
   select('processingOptionId', 'Speed', 'processingOptions', 'Lowest price', {
-    filterOption: (option, values) =>
-      option.id === values.processingOptionId || (option.isActive && isAvailable(option, values)),
+    filterOption: offered(isAvailable, saved.processingOptionId),
     showIf: ({ serviceId }) => Boolean(serviceId),
   }),
-  select('translationOptionId', 'Translation', 'translationOptions', 'No translation'),
+  select('translationOptionId', 'Translation', 'translationOptions', 'No translation', {
+    filterOption: offered(isOptionOffered, saved.translationOptionId),
+  }),
   {
     name: 'translationPages',
     label: 'Pages to translate',
@@ -99,7 +74,11 @@ export const APPLICATION_FIELDS = [
   },
 ];
 
+/** answers: as they are saved. An enquiry may have none. */
+export const toAnswerValues = (answers) =>
+  Object.fromEntries((answers ?? []).map(({ fieldId, value }) => [fieldId, value]));
+
 export const toApplicationValues = (application) => ({
   ...application,
-  answers: Object.fromEntries(application.answers.map(({ fieldId, value }) => [fieldId, value])),
+  answers: toAnswerValues(application.answers),
 });

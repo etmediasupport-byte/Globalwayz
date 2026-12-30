@@ -7,6 +7,15 @@ export const fillTemplate = (template, values) =>
     Object.hasOwn(values, key) ? String(values[key] ?? '') : '',
   );
 
+/** Emails to your own team, whose address is part of the setting. */
+const TO_TEAM = ['ENQUIRY_TEAM', 'APPLICATION_TEAM'];
+export const isToTeam = (event) => TO_TEAM.includes(event);
+
+/** Whether customers can be told to expect the email. */
+export async function isEmailOn(event) {
+  return isEmailConfigured && Boolean(await repository.findActiveNotification(event));
+}
+
 /**
  * Sends the email for an event if the admin has turned it on. It never fails the request that
  * caused it: problems are only logged.
@@ -17,7 +26,7 @@ export async function notify(event, customerEmail, values) {
     const setting = await repository.findActiveNotification(event);
     if (!setting) return;
     await sendEmail({
-      to: event === 'ENQUIRY_TEAM' ? setting.recipient : customerEmail,
+      to: isToTeam(event) ? setting.recipient : customerEmail,
       subject: fillTemplate(setting.subject, values),
       text: fillTemplate(setting.body, values).trim(),
     });

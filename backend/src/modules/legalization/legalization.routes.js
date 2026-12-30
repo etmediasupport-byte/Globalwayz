@@ -2,11 +2,26 @@ import { Router } from 'express';
 import { PERMISSIONS } from '../../constants/permissions.js';
 import { authenticate } from '../../middlewares/authenticate.js';
 import { requirePermissions } from '../../middlewares/authorize.js';
-import { publicFormRateLimiter } from '../../middlewares/rateLimiter.js';
+import {
+  fileRateLimiter,
+  publicFormRateLimiter,
+  quoteRateLimiter,
+} from '../../middlewares/rateLimiter.js';
 import { validate } from '../../middlewares/validate.js';
 import { submitEnquiry } from './applications.controller.js';
 import { applicationsRouter, enquiriesRouter } from './applications.routes.js';
-import { idParamsSchema, newEnquirySchema } from './applications.validation.js';
+import {
+  idParamsSchema,
+  newEnquirySchema,
+  newQuoteSchema,
+  openQuoteSchema,
+  quoteApplicationSchema,
+  quoteChoicesSchema,
+} from './applications.validation.js';
+import { receiveFile } from './forms.files.js';
+import { formsRouter } from './forms.routes.js';
+import { customerFileSchema, draftSchema, submitFormSchema } from './forms.schema.js';
+import * as quotes from './quotes.controller.js';
 import { uploadImage } from '../media/media.controller.js';
 import { receiveImage } from '../media/media.upload.js';
 import * as controller from './legalization.controller.js';
@@ -25,6 +40,7 @@ import {
   placeParamsSchema,
   publishSchema,
   quoteQuerySchema,
+  reorderSchema,
   simulationQuerySchema,
   slugParamsSchema,
   statusSchema,
@@ -58,6 +74,42 @@ legalizationRouter.post(
   submitEnquiry,
 );
 
+// The secret of a quote is only ever sent in a request body, so it never ends up in server logs.
+const quotesRouter = Router();
+quotesRouter.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+quotesRouter.post('/', validate({ body: newQuoteSchema }), quoteRateLimiter, quotes.createQuote);
+quotesRouter.post('/open', validate({ body: openQuoteSchema }), quotes.openQuote);
+quotesRouter.post('/draft', validate({ body: draftSchema }), quotes.saveDraft);
+quotesRouter.post(
+  '/choices',
+  validate({ body: quoteChoicesSchema }),
+  quoteRateLimiter,
+  quotes.changeChoices,
+);
+quotesRouter.post(
+  '/apply',
+  validate({ body: quoteApplicationSchema }),
+  quoteRateLimiter,
+  quotes.applyForQuote,
+);
+quotesRouter.post(
+  '/submit',
+  validate({ body: submitFormSchema }),
+  quoteRateLimiter,
+  quotes.submitForm,
+);
+quotesRouter.post(
+  '/files',
+  fileRateLimiter,
+  receiveFile,
+  validate({ body: customerFileSchema }),
+  quotes.uploadFile,
+);
+legalizationRouter.use('/quotes', quotesRouter);
+
 // --- Admin ---
 
 const adminRouter = Router();
@@ -90,8 +142,13 @@ adminRouter.get(
 adminRouter.post('/images', canManage, receiveImage, uploadImage);
 adminRouter.use('/enquiries', enquiriesRouter);
 adminRouter.use('/applications', applicationsRouter);
+adminRouter.use('/forms', formsRouter);
 
-adminRouter.get('/content-levels', validate({ query: levelsQuerySchema }), controller.contentLevels);
+adminRouter.get(
+  '/content-levels',
+  validate({ query: levelsQuerySchema }),
+  controller.contentLevels,
+);
 adminRouter.post(
   '/mappings/generate',
   canManage,
@@ -124,6 +181,13 @@ adminRouter.post(
   loadResource,
   validate({ body: bulkSchema }),
   controller.changeItems,
+);
+adminRouter.post(
+  '/:resource/reorder',
+  canManage,
+  loadResource,
+  validate({ body: reorderSchema }),
+  controller.reorderItems,
 );
 adminRouter
   .route('/:resource/:id')

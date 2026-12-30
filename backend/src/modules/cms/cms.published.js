@@ -1,6 +1,7 @@
 import { byCloseness } from '../legalization/legalization.places.js';
 import * as repository from './cms.repository.js';
-import { STANDARD_PAGE, toPublicSections } from './cms.sections.js';
+import { completePage, STANDARD_PAGE, toPublicSections, withSharedItems } from './cms.sections.js';
+import { TEMPLATE_OF } from './cms.target.js';
 
 const orAny = (key, id) => ({ OR: [{ [key]: null }, ...(id ? [{ [key]: id }] : [])] });
 
@@ -27,13 +28,26 @@ const WHERE = {
  * target: { kind, serviceId, countryId, originCountryId, stateId, cityId }. A city needs its stateId.
  */
 export async function findClosestPage(target, { exceptId } = {}) {
+  if (!WHERE[target.kind]) return undefined;
   const pages = await repository.findPublished(WHERE[target.kind](target));
   return byCloseness(pages.filter(({ id }) => id !== exceptId))[0];
 }
 
-/** What customers see for a target. Without a published page, the standard sections. */
+/** The published standard page for this kind of page, or null. */
+export async function findTemplate(kind) {
+  const document = await repository.findPublishedTemplate(TEMPLATE_OF[kind] ?? kind);
+  return document ? completePage(document) : null;
+}
+
+/** The sections customers see for a page with this document. */
+export async function toShownSections(document, kind) {
+  return toPublicSections(withSharedItems(completePage(document), await findTemplate(kind)));
+}
+
+/** What customers see for a target. Without a published page, the standard page. */
 export async function getPublishedSections(target) {
   const page = await findClosestPage(target);
   const document = page && (await repository.findPublishedDocument(page.id));
-  return toPublicSections(document ?? STANDARD_PAGE);
+  if (document) return toShownSections(document, target.kind);
+  return toPublicSections((await findTemplate(target.kind)) ?? STANDARD_PAGE);
 }

@@ -1,10 +1,10 @@
 import { DetailList } from '../../../components/ui/DetailList.jsx';
 import { formatDateTime } from '../../../utils/dates.js';
 import { translationText } from '../../../utils/pricing.js';
+import { answerRows } from '../../../utils/answerFields.js';
 import { issuedIn } from '../../../utils/places.js';
+import { FilledForm } from './FilledForm.jsx';
 import { SavedQuote } from './SavedQuote.jsx';
-
-const answerText = ({ type, value, text }) => (type === 'CHECKBOX' ? 'Yes' : (text ?? value));
 
 export function ApplicationDetails({ application }) {
   return (
@@ -32,10 +32,11 @@ export function ApplicationDetails({ application }) {
           ['Documents', application.documentCount],
           ['Speed', application.processingOption?.name],
           ['Translation', translationText(application)],
-          ...application.answers.map((answer) => [answer.label, answerText(answer)]),
+          ...answerRows(application.answers),
           ['Received', formatDateTime(application.createdAt)],
         ]}
       />
+      <FilledForm application={application} />
       <SavedQuote quote={application.quote} snapshot={application.pricingSnapshot} />
     </>
   );

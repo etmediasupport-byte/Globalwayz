@@ -6,7 +6,7 @@ import { Modal } from '../../../../components/modals/Modal.jsx';
 import { ListPanel } from '../../../../components/tables/ListPanel.jsx';
 import { Button } from '../../../../components/ui/Button.jsx';
 import { IconButton } from '../../../../components/ui/IconButton.jsx';
-import { PAGE_KINDS, pageEditorPath } from '../../../../utils/pageTarget.js';
+import { PAGE_KINDS, pageEditorPath, TEMPLATE_KINDS } from '../../../../utils/pageTarget.js';
 import { useReferences } from '../useLegalization.js';
 import { pageColumns, pageFilters, pagesQuery } from './pageLists.jsx';
 
@@ -70,6 +70,21 @@ export function PageList() {
 
   return (
     <>
+      <div className="mb-5 rounded-xl border border-line bg-white p-5 sm:p-6">
+        <h2 className="text-lg font-bold">Standard pages</h2>
+        <p className="mt-1 max-w-3xl text-muted">
+          The sections, order and general texts of every page that has none of its own. Until you publish
+          them, customers see the standard order without these texts.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          {TEMPLATE_KINDS.map(({ id, name }) => (
+            <Button key={id} variant="outline" onClick={() => navigate(pageEditorPath({ kind: id }))}>
+              <Pencil aria-hidden="true" className="size-5" />
+              {name}
+            </Button>
+          ))}
+        </div>
+      </div>
       <ListPanel
         title="Pages"
         intro="Pages built from sections, such as a price calculator, steps, questions and texts. A combination without a page of its own shows the closest wider one, and last the page of the service. A city shows the page of its state. Everything else shows the standard page."

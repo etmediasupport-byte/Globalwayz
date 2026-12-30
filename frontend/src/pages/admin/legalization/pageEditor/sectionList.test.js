@@ -53,13 +53,18 @@ describe('the list of sections', () => {
   });
 
   it('tells which sections are empty', () => {
-    expect(isEmpty(newSection('benefits'))).toBe(true);
-    expect(isEmpty({ ...newSection('benefits'), items: [{}] })).toBe(false);
+    // Filled from the standard page.
+    expect(isEmpty(newSection('benefits'))).toBe(false);
+    const steps = { ...newSection('steps'), showsRecords: false };
+    expect(isEmpty(steps)).toBe(true);
+    expect(isEmpty({ ...steps, items: [{}] })).toBe(false);
     expect(isEmpty(newSection('rich-text'))).toBe(true);
     // These may be filled from elsewhere.
     expect(isEmpty(newSection('faqs'))).toBe(false);
     expect(isEmpty({ ...newSection('faqs'), showsRecords: false })).toBe(true);
     expect(isEmpty(newSection('contact'))).toBe(false);
+    expect(isEmpty(newSection('cta'))).toBe(false);
+    expect(isEmpty({ ...newSection('cta'), showsApply: false, showsContact: false })).toBe(true);
   });
 
   it('suggests the visible sections as links, numbered as on the website', () => {

@@ -3,6 +3,8 @@ export const PATHS = Object.freeze({
   LEGALIZATION: '/legalization',
   DESTINATIONS: '/destinations',
   ISSUED_IN: '/issued-in',
+  APPLY: '/apply',
+  CONTACT: '/contact',
   LOGIN: '/login',
   REGISTER: '/register',
   ADMIN: '/admin',

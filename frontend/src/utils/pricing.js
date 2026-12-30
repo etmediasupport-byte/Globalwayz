@@ -62,7 +62,20 @@ export function scopeText({ destination, originCountry, state, processingOption 
   return text ? text[0].toUpperCase() + text.slice(1) : 'Any place and option';
 }
 
+/** What an option costs extra, or nothing. */
+export const feeText = ({ extraFee, extraFeePer, currency }) =>
+  Number(extraFee) > 0
+    ? `${formatMoney(extraFee, currency)} ${extraFeePer === 'DOCUMENT' ? 'per document' : 'per application'}`
+    : '';
+
+/** The name of an option with its extra charge. */
+export const withFee = (option) =>
+  feeText(option) ? `${option.name} (+${feeText(option)})` : option.name;
+
+/** The same for an option of a form, which has a label. */
+export const optionText = (option) => withFee({ ...option, name: option.label });
+
 /** The translation chosen in an application or a request for a quote. */
 export const translationText = ({ translationOption: option, translationPages: pages }) =>
   option &&
-  `${option.sourceLanguage} to ${option.targetLanguage}, ${pages} ${pages === 1 ? 'page' : 'pages'}`;
+  `${option.name}, ${pages} ${pages === 1 ? 'page' : 'pages'}`;

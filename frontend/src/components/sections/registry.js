@@ -2,6 +2,7 @@ import { formatDays } from '../../utils/dates.js';
 import { formatMoney } from '../../utils/money.js';
 import { formatCount } from '../../utils/pricing.js';
 import {
+  CallToAction,
   Contact,
   Documents,
   Eligibility,
@@ -127,9 +128,14 @@ export const SECTIONS = {
   reviews: {
     read: (section, data) => list(entries(section, data.reviews.map(fromReview))),
     View: ({ content }) =>
-      ReviewList({ ...content, className: 'grid gap-x-12 gap-y-10 sm:grid-cols-2 lg:grid-cols-3' }),
+      ReviewList({ ...content, className: 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3' }),
   },
   related: { read: readRelated, View: Related },
+  cta: {
+    read: ({ showsApply, showsContact }) => (showsApply || showsContact ? {} : null),
+    View: CallToAction,
+    layout: 'banner',
+  },
   contact: { read: ({ showsForm }) => (showsForm ? {} : null), View: Contact, layout: 'split' },
 };
 

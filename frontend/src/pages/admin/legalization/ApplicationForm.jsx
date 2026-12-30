@@ -4,7 +4,9 @@ import { RecordForm } from '../../../components/forms/RecordForm.jsx';
 import { Modal } from '../../../components/modals/Modal.jsx';
 import { LoadError } from '../../../components/ui/LoadError.jsx';
 import { getFormFields, saveItem } from '../../../services/legalizationService.js';
-import { APPLICATION_FIELDS, toAnswerFields, toApplicationValues } from './applicationFields.js';
+import { toAnswerFields } from '../../../utils/answerFields.js';
+import { withSavedOptions } from '../../../utils/options.js';
+import { applicationFields, toAnswerValues, toApplicationValues } from './applicationFields.js';
 import { LEGALIZATION_KEY, useReferences, useRefresh } from './useLegalization.js';
 
 /** Pass an application to edit it, or an enquiry to start an application from it. */
@@ -16,6 +18,11 @@ export function ApplicationForm({ application, enquiry, onClose }) {
     queryFn: getFormFields,
   });
   const error = references.error ?? formFields.error;
+  const saved = application ?? enquiry;
+  // Everything else is asked in the form template that was filled in.
+  const questions = application?.formVersionId
+    ? formFields.data?.filter(({ isInCalculator, isPriced }) => isInCalculator || isPriced)
+    : formFields.data;
 
   const values = application
     ? toApplicationValues(application)
@@ -33,14 +40,15 @@ export function ApplicationForm({ application, enquiry, onClose }) {
         translationOptionId: enquiry.translationOptionId,
         translationPages: enquiry.translationPages,
         documentCount: enquiry.documentCount,
+        answers: toAnswerValues(enquiry.answers),
       };
 
   const save = async (formValues) => {
-    const saved = await saveItem('applications', application?.id, {
+    const item = await saveItem('applications', application?.id, {
       ...formValues,
       enquiryId: enquiry?.id,
     });
-    toast.success(`Saved ${saved.reference}`);
+    toast.success(`Saved ${item.reference}`);
     onClose();
     await refresh();
   };
@@ -63,7 +71,10 @@ export function ApplicationForm({ application, enquiry, onClose }) {
               : 'The price is worked out from these choices when you save.'}
           </p>
           <RecordForm
-            fields={[...APPLICATION_FIELDS, ...toAnswerFields(formFields.data)]}
+            fields={[
+              ...applicationFields(saved),
+              ...toAnswerFields(withSavedOptions(questions, saved?.answers)),
+            ]}
             values={values}
             optionsFor={({ options = [] }) =>
               typeof options === 'string' ? references.data[options] : options

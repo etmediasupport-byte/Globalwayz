@@ -24,8 +24,7 @@ const offeredOptions = (field, options = [], values) =>
     ? options.filter((option) => field.filterOption(option, values, options))
     : options;
 
-/** Choices that are hidden, or no longer offered after another choice changed, are not saved. */
-function withoutStaleChoices(fields, formValues, base, optionsFor) {
+function withoutStaleOnce(fields, formValues, base, optionsFor) {
   const result = structuredClone(formValues);
   for (const field of fields) {
     if (!['select', 'checklist'].includes(field.kind)) continue;
@@ -46,6 +45,17 @@ function withoutStaleChoices(fields, formValues, base, optionsFor) {
     );
   }
   return result;
+}
+
+/**
+ * Choices that are hidden, or no longer offered after another choice changed, are not saved.
+ * Dropping one can make another one stale, so this repeats until nothing changes.
+ */
+function withoutStaleChoices(fields, formValues, base, optionsFor) {
+  const next = withoutStaleOnce(fields, formValues, base, optionsFor);
+  return JSON.stringify(next) === JSON.stringify(formValues)
+    ? next
+    : withoutStaleChoices(fields, next, base, optionsFor);
 }
 
 function ErrorText({ id, error }) {
@@ -102,9 +112,13 @@ function ItemsControl({ field, control, register, error }) {
   );
 }
 
-function Control({ field, options, control, register, error }) {
+function Control({ field, options, value, control, register, error }) {
   const id = useId();
-  const { kind = 'text', name, label, hint, optional } = field;
+  const { kind = 'text', name, label, optional } = field;
+  // A chosen option is described below the dropdown.
+  const hint =
+    (kind === 'select' && options.find((option) => String(option.id) === String(value))?.description) ||
+    field.hint;
 
   if (kind === 'items') return <ItemsControl {...{ field, control, register, error }} />;
   if (kind === 'rows') return <RowsControl {...{ field, control, register, error }} />;
@@ -247,6 +261,7 @@ export function RecordForm({
           key={field.name}
           field={field}
           options={offeredOptions(field, optionsFor(field), current)}
+          value={get(current, field.name)}
           control={control}
           register={register}
           error={get(errors, field.name)}

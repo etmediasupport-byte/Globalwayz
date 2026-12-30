@@ -1,5 +1,6 @@
 import {
   Archive,
+  ArrowUpDown,
   ArchiveRestore,
   CopyPlus,
   Eye,
@@ -33,6 +34,7 @@ import { formatDateTime } from '../../../utils/dates.js';
 import { pageEditorPath } from '../../../utils/pageTarget.js';
 import { BulkMapping } from './BulkMapping.jsx';
 import { copyOf } from './copyOf.js';
+import { ReorderDialog } from './ReorderDialog.jsx';
 import { LEGALIZATION_KEY, useChange, useReferences, useRefresh } from './useLegalization.js';
 
 const CONTENT_WORDS = { on: 'Published', off: 'Draft', turnOn: 'Publish', turnOff: 'Unpublish' };
@@ -81,27 +83,30 @@ const bulkActions = ({ hasPublish, isContent }) => [
 /**
  * Manages the items of one entry of LEGALIZATION_RESOURCES.
  * scope limits it to the items of one service, { serviceId }, or of one level of a service,
- * { serviceId, countryId, originCountryId, stateId } where null means "any".
+ * { serviceId, countryId, originCountryId, stateId } where null means "any", or to the options of
+ * one list, { optionListId }.
  */
 export function ResourceManager({ name, resource, scope = {} }) {
   const { label, singular, intro, hasSearch, hasPublish, hasEditor, copyNote } = resource;
   const { hasContentPage, hasBulkAdd, pageTarget } = resource;
   const { serviceId } = scope;
+  const parentId = serviceId ?? scope.optionListId;
   const isOneLevel = 'countryId' in scope;
-  const filter = serviceId ? null : resource.filter;
+  const filter = parentId ? null : resource.filter;
   const extraFilters = isOneLevel ? [] : (resource.extraFilters ?? []);
   const columns = resource.columns.filter(
-    ({ isParent, isPlace }) => !(isParent && serviceId) && !(isPlace && isOneLevel),
+    ({ isParent, isPlace }) => !(isParent && parentId) && !(isPlace && isOneLevel),
   );
   const fields = resource.fields.filter((field) => !(field.name in scope));
   const scopeParams = {
-    ...(serviceId && { parentId: serviceId }),
+    ...(parentId && { parentId }),
     ...(isOneLevel &&
       Object.fromEntries(
         ['countryId', 'originCountryId', 'stateId'].map((key) => [key, scope[key] ?? 'none']),
       )),
   };
   const { isContent, isFixed, nameOf = (row) => row.name, toValues = (row) => row } = resource;
+  const { hasOrder, canRemove = () => true } = resource;
   const words = isContent ? CONTENT_WORDS : RECORD_WORDS;
 
   const navigate = useNavigate();
@@ -109,7 +114,7 @@ export function ResourceManager({ name, resource, scope = {} }) {
   const openContent = ({ id }) => navigate(`${PATHS.ADMIN}/legalization/service-mapping/${id}`);
   const references = useReferences();
   const refresh = useRefresh();
-  const [open, setOpen] = useState(null); // { mode: add | bulk | copy | edit | view | delete, row }
+  const [open, setOpen] = useState(null); // { mode: add | bulk | order | copy | edit | view | delete, row }
   const close = () => setOpen(null);
 
   const status = useChange(({ row }) =>
@@ -240,6 +245,7 @@ export function ResourceManager({ name, resource, scope = {} }) {
             hasEditor ? () => openEditor(`new?from=${row.id}`) : show('copy'),
           )}
         {!isFixed &&
+          canRemove(row) &&
           button('Archive', Archive, () => archive.mutate({ row, message: 'Archived' }))}
       </>
     );
@@ -264,6 +270,12 @@ export function ResourceManager({ name, resource, scope = {} }) {
                 >
                   <Layers aria-hidden="true" className="size-5" />
                   Map in bulk
+                </Button>
+              )}
+              {hasOrder && (
+                <Button variant="outline" onClick={() => setOpen({ mode: 'order' })}>
+                  <ArrowUpDown aria-hidden="true" className="size-5" />
+                  Change order
                 </Button>
               )}
               <Button
@@ -300,6 +312,15 @@ export function ResourceManager({ name, resource, scope = {} }) {
       {open?.mode === 'bulk' && (
         <BulkMapping serviceId={serviceId} references={references.data} onClose={close} />
       )}
+      {open?.mode === 'order' && (
+        <ReorderDialog
+          name={name}
+          title={`Order of ${label.toLowerCase()}`}
+          params={scopeParams}
+          nameOf={nameOf}
+          onClose={close}
+        />
+      )}
       {open?.mode === 'delete' && (
         <ConfirmModal
           title={`Delete ${nameOf(open.row)}?`}
@@ -311,7 +332,7 @@ export function ResourceManager({ name, resource, scope = {} }) {
           This is permanent and cannot be undone.
         </ConfirmModal>
       )}
-      {open && !['delete', 'bulk'].includes(open.mode) && (
+      {open && !['delete', 'bulk', 'order'].includes(open.mode) && (
         <Modal title={`${TITLES[open.mode]} ${singular}`} onClose={close}>
           {open.mode === 'copy' && copyNote && <p className="mb-5 text-muted">{copyNote}</p>}
           {open.mode === 'view' ? (

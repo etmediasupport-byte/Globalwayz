@@ -1,6 +1,6 @@
 import { isEmailConfigured } from '../../integrations/email/mailer.js';
 import * as combinations from './legalization.combinations.js';
-import { calculateQuote, simulatePrice } from './legalization.pricing.js';
+import { simulatePrice } from './legalization.pricing.js';
 import * as service from './legalization.service.js';
 
 // --- Admin ---
@@ -43,6 +43,11 @@ export async function setItemArchived(req, res) {
   const { params, body } = req.validated;
   const item = await service.setItemArchived(req.resource, params.id, body.isArchived);
   res.json({ success: true, item });
+}
+
+export async function reorderItems(req, res) {
+  await service.reorderItems(req.resource, req.validated.body.ids);
+  res.json({ success: true });
 }
 
 export async function deleteItem(req, res) {
@@ -94,7 +99,10 @@ export async function simulation(req, res) {
 /** Also prices services that are not published yet. */
 export async function adminQuote(req, res) {
   const { serviceId, ...choices } = req.validated.query;
-  res.json({ success: true, quote: await calculateQuote(serviceId, choices) });
+  res.json({
+    success: true,
+    ...(await service.getEstimate(serviceId, choices)),
+  });
 }
 
 export function emailStatus(req, res) {
@@ -119,5 +127,5 @@ export async function placePage(req, res) {
 
 export async function quote(req, res) {
   const { params, query } = req.validated;
-  res.json({ success: true, quote: await service.getQuote(params.slug, query) });
+  res.json({ success: true, ...(await service.getQuote(params.slug, query)) });
 }

@@ -24,7 +24,7 @@ import {
   unpublishPage,
 } from '../../../../services/cmsService.js';
 import { formatDateTime } from '../../../../utils/dates.js';
-import { pageEditorPath, pagePreviewPath, targetIn } from '../../../../utils/pageTarget.js';
+import { isTemplate, pageEditorPath, pagePreviewPath, targetIn } from '../../../../utils/pageTarget.js';
 import { LEGALIZATION_KEY } from '../useLegalization.js';
 import { AddSectionDialog } from './AddSectionDialog.jsx';
 import { CopyDialog } from './CopyDialog.jsx';
@@ -58,7 +58,12 @@ const showError = (message) => toast.error(message, { id: 'page-editor-error' })
 const bringIntoView = (element) => element?.scrollIntoView?.({ block: 'center' });
 
 /** Whether customers see the page, in words. */
-function visibility({ page, isReachable, path }) {
+function visibility({ page, isReachable, path, target }) {
+  if (isTemplate(target)) {
+    return page?.isPublished
+      ? 'Shown on every page that has none of its own. The preview uses one of them as an example.'
+      : 'Check these texts and publish them. Until then, customers see only the content managed elsewhere, in the standard order.';
+  }
   if (!page?.isPublished) return 'Customers cannot see these sections yet.';
   if (!path) return 'Shown on pages for this issuing place that have no closer page of their own.';
   if (!isReachable) {
@@ -227,7 +232,7 @@ function Workspace({ target, initial, onReload }) {
 
   const isConflict = status === 'conflict';
   const isLocked = isBusy || isConflict;
-  const notice = visibility({ page, isReachable, path });
+  const notice = visibility({ page, isReachable, path, target });
   const selected = sections.find(({ id }) => id === selectedId);
 
   return (
@@ -391,9 +396,10 @@ function Workspace({ target, initial, onReload }) {
           onConfirm={unpublish}
           onClose={close}
         >
-          {inherited
+          {isTemplate(target) && 'Its texts disappear from every page that uses them. '}
+          {!isTemplate(target) && (inherited
             ? `Customers will see the page of ${inherited.title} instead. `
-            : 'Customers will see the standard page instead. '}
+            : 'Customers will see the standard page instead. ')}
           Your draft and its history stay here.
         </ConfirmModal>
       )}

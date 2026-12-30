@@ -150,9 +150,104 @@ shows the answer; amounts in a request are ignored.
   charges are in different currencies. Customers never see a price of zero.
 - **Simulator:** compares the published rules with the drafts, for any day, and says why each rule is
   or is not used.
-- **Saved prices:** requests for a quote and applications keep the breakdown in `quote` and a copy of
+- **Saved prices:** quotes and applications keep the breakdown in `quote` and a copy of
   the rule and options in `pricing_snapshot`. An application made from a request keeps its price while
   the choices stay the same.
+
+#### Dropdowns and master data
+
+Everything customers choose from is managed under **Dropdowns and Master Data**: visa categories,
+processing types, translation options, and groups of options such as application purposes, document
+types, translation requirements, delivery methods and languages. Admins can add their own groups and
+use them in dropdown fields of the Application Form Builder.
+
+- **Options** have a name, an internal value, a description, a position, limits and an extra charge.
+  The value is made from the name when it is left empty, and renaming does not change it.
+- **Limits:** without any, an option is offered everywhere. An option limited to services,
+  destinations or issuing states appears only after a matching choice was made.
+- **Dependencies:** an option can also wait for options of other groups. The rules are in
+  `legalization.options.js`, and in `frontend/src/utils/options.js` so that forms react at once. Change
+  both together. The server checks every choice again.
+- **Empty dropdowns** are not asked. The standard groups start without options, so their questions
+  appear once options are added.
+- **Extra charges** become `ADDITIONAL` lines of the price. A question with such an option is always
+  asked in the calculator, and cannot be changed after the quote.
+- **History:** `answers` keeps the name and value of each chosen option, and `labels` the names of the
+  visa category, processing type and translation. Renaming, deactivating or changing an option later
+  does not alter saved quotes and applications. A saved choice stays allowed until it is changed.
+- **Deleting:** standard groups cannot be archived, because the website needs them. A service, place
+  or option cannot be deleted while other options are limited to it.
+
+#### Quote calculator
+
+`QuoteCalculator.jsx` ("Get Instant Quote and Timeline") is in the hero of every service, combination,
+country, state and city page, unless its hero section has the calculator turned off. It starts with
+the service and places of the page. Services, places, speeds, visa categories and translations come
+from the API, and so do application fields with "Also ask this in the quote calculator" ticked.
+
+- **Calculate Cost** posts to `/legalization/quotes`. The server checks everything, works out the
+  price and saves it as an enquiry of kind `QUOTE`. Calculating again changes the same quote until
+  staff start working with it.
+- **Reference:** people see a random reference such as `GWQ-7K4M-2XQP`. It gives no access.
+- **Token:** the customer continues at `/apply#<token>`, with 32 random bytes as the token. The part
+  after `#` is never sent to a server, and the API takes the token only in request bodies, so it does
+  not end up in logs. Only its SHA-256 is saved (`token_hash`). It works for 30 days, and shows no
+  details once it was used. Never put customer details in an address.
+- **Continue Application** opens `ApplyPage.jsx`, filled in from the quote. The application keeps the
+  quoted price. The questions come from the closest form template, or without one from the application
+  fields. Files are only collected by form templates.
+- **Phone numbers** need a country code and are saved as `+919876543210`.
+- **Limits:** 40 calculations and applications per hour for each IP address (`rateLimiter.js`).
+
+#### Application form templates
+
+**Application Form Builder → Forms** makes the application form that customers fill in after their
+quote. A template replaces the "Application fields" there. Those stay in use for the quote calculator,
+and for services without a template.
+
+- **Which form is used:** a template can be assigned to a service, destination, issuing country or
+  state, or a combination. The service counts most, then the closest place (`forms.published.js`). Two
+  templates cannot have the same place. Assignments apply at once, without publishing.
+- **Drafts and versions:** the builder saves the draft by itself. Publishing checks that it is complete
+  and adds a `LegalizationFormVersion`, which never changes afterwards. An application points to the
+  version it was filled in with, and `formAnswers` also keeps each label and chosen text. A template
+  that was used can be archived but not deleted.
+- **Changed while someone fills it in:** the earlier version is accepted for one more day.
+- **Rules:** which fields are shown and which values are allowed is in `forms.rules.js`. The copy in
+  `frontend/src/utils/formRules.js` must be identical, and a test compares them. The server checks
+  every answer, and ignores those of hidden fields. Conditions can only use earlier fields.
+- **Price:** an option with an extra charge changes the price at once. When the quote already asked for
+  it, the form leaves the question out.
+- **Steps** can be turned off, or used for some services only. That is how the optional document upload
+  works: the default form has a "Documents" step that is turned off.
+- **Default form:** "Standard application" is made by the migration `add_application_drafts`, from
+  `forms.defaults.js`, which new forms also start with. It is published unless there were questions of
+  your own that only the application form asked, or another form for every service. Then it is a draft.
+- **Renderer:** `components/formRenderer/FormRenderer.jsx` draws any prepared form, for customers, the
+  preview and staff.
+- **Files** are checked by their contents and saved in `STORAGE_ROOT/private/applications` under random
+  names. Only signed-in staff can download them. Files that were never sent are deleted 7 days
+  after the upload, and those of customers not before their quote ends.
+  Include this folder in backups.
+- **Limits:** 200 steps, 500 fields and `MAX_UPLOAD_MB` for each file.
+
+#### The application of a customer
+
+Starts from a quote: **Calculate Cost → Continue Application** opens `/apply#<secret>`. Without the
+secret, `/apply` shows the calculator. The code is in
+`quotes.service.js` and `frontend/src/pages/public/legalization`.
+
+- **Two fields are no questions:** `ORDER` changes the service and choices of the quote, and `REVIEW`
+  shows everything with the price before it is sent. Each can be used once, `REVIEW` in the last step.
+- **Drafts** are saved with the quote on the server, not in the browser, and only the secret link opens
+  them. `POST /quotes/draft` saves, and also checks one step when the customer presses Next. Drafts are
+  deleted when the application is sent or the link ends after 30 days.
+- **Changed choices** (`POST /quotes/choices`) are priced again. Without a change the price of the
+  quote stays.
+- **Sending** (`POST /quotes/submit`) names the price the customer saw. A different one is refused with
+  `PRICE_CHANGED`. Each quote can become one application only, so sending again returns the same reference.
+- **Emails:** `APPLICATION_CREATED` to the customer and `APPLICATION_TEAM` to your team, when they are
+  turned on in Notification Settings.
 
 #### Page builder
 
@@ -160,12 +255,21 @@ Builds the page of every service, country, state, city and combination from sect
 those lists, or from Page Content Management. The code is in `backend/src/modules/cms` and
 `frontend/src/pages/admin/legalization/pageEditor`.
 
-- **Sections:** 15 types, in any number and order. A new type needs a schema in `cms.sections.js`, a
+- **Sections:** 16 types, in any number and order. A new type needs a schema in `cms.sections.js`, a
   description in `constants/sectionTypes.js` and an entry in `components/sections/registry.js`.
 - **Website:** `SectionRenderer.jsx` draws every page. Hidden and empty sections are left out
-  completely. Without a published page customers see `STANDARD_PAGE` from `cms.sections.js`.
+  completely.
+- **Standard pages:** one for services, and one for countries, states and cities. Customers see them
+  wherever no page was published, and `STANDARD_PAGE` from `cms.sections.js` until they are published
+  themselves. The migration adds both as drafts, so check their texts and publish them. “How it works”
+  and “Benefits” sections without entries on any other page show the entries of the standard page.
 - **Managed content:** sections such as documents, prices and questions can show the records managed
   elsewhere for the service and place, followed by their own entries.
+- **States:** an unknown address gets `NOT_FOUND`, and a service, place or combination that is not
+  offered now `PAGE_UNAVAILABLE`. The production server answers both with status 404.
+- **Search engines:** the production server adds the title, description and canonical address to each
+  page and serves `/sitemap.xml` and `/robots.txt`. Their addresses start with the first `CORS_ORIGINS`
+  entry. `StructuredData.jsx` adds the breadcrumbs and questions.
 - **Backgrounds:** use `text-primary`, `text-muted` and `text-background` inside sections. The
   `on-dark` and `on-light` classes in `index.css` change what these mean.
 - **Preview:** `/page-preview` draws the draft with the same components, for admins only. It sends no
@@ -187,6 +291,23 @@ those lists, or from Page Content Management. The code is in `backend/src/module
 
 Emails need `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM`.
 Without them nothing is sent. Each email is also off until it is activated in Notification Settings.
+
+### Website menus
+
+The admin arranges the menus under **Navigation Management** (`/admin/navigation`). The code is in
+`backend/src/modules/navigation`, `frontend/src/layouts/siteMenu` and
+`frontend/src/pages/admin/navigation`.
+
+- **Menus** are one tree, saved as a whole in `site_navigation`. Until the first save, the website uses
+  `navigation.defaults.js`. Two admins cannot overwrite each other: the second one gets `CONFLICT`.
+- **Items** are custom links, groups, single records, or lists that fill themselves: services by
+  category or type, countries and states. A new category gets its own column without any work.
+- `GET /navigation` returns only what is active, published and has `showInNav`, with the address made
+  from the current slug. Empty lists are left out. A hidden category also hides its subcategories there.
+- **Services and places in the menus** sets `showInNav`, `navLabel` and the order of the records. The
+  first two are also in the form of each record.
+- Top-level items are in the main menu or the top bar, and can be repeated in the footer. The top bar
+  takes single links only. If the menus cannot be loaded, `fallbackMenu.js` keeps the visa links.
 
 ### Permissions
 

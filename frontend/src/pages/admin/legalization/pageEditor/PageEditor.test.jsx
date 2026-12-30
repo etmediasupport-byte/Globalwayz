@@ -57,9 +57,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function open() {
+function open(address = '/editor?kind=SERVICE&serviceId=s1&countryId=k1') {
   const router = createMemoryRouter([{ path: '/editor', element: <PageEditor /> }], {
-    initialEntries: ['/editor?kind=SERVICE&serviceId=s1&countryId=k1'],
+    initialEntries: [address],
   });
   // Strict mode, as in development: the editor is created twice there.
   render(
@@ -100,6 +100,23 @@ it('starts a new page with the standard sections', async () => {
   service.getPage.mockResolvedValue({ ...INFO, page: null, standard: STANDARD, inherited: null });
   open();
   expect(ids(await save())).toEqual(['standard']);
+});
+
+it('explains a standard page, and offers the settings of its buttons', async () => {
+  service.getPage.mockResolvedValue({
+    title: 'Standard page of services',
+    path: null,
+    isReachable: true,
+    page: { ...PAGE, isPublished: false, document: { type: 'page', sections: [newSection('cta')] } },
+    standard: STANDARD,
+    inherited: null,
+  });
+  open('/editor?kind=SERVICE_TEMPLATE');
+  expect(await screen.findByText(/Check these texts and publish them/)).toBeTruthy();
+  expect(service.getPage.mock.calls[0][0]).toEqual({ kind: 'SERVICE_TEMPLATE' });
+  fireEvent.click(await button(/^Apply Now and Contact/));
+  fireEvent.click(screen.getByLabelText(/Show “Contact us”/));
+  expect((await save())[0]).toMatchObject({ showsApply: true, showsContact: false });
 });
 
 it('adds, moves, hides, duplicates, deletes and restores sections', async () => {

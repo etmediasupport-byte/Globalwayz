@@ -1,11 +1,15 @@
 import { toDate, toDay } from '../../utils/days.js';
+import { isToTeam } from './legalization.notifications.js';
+import { checkDependencies } from './legalization.options.js';
 import { placeKey, whyHidden } from './legalization.places.js';
 import { describeConflict, findConflict } from './legalization.pricing.js';
+import { findTranslationName } from './legalization.repository.js';
 import * as schemas from './legalization.validation.js';
 
 const byOrderAnd = (field) => [{ sortOrder: 'asc' }, { [field]: 'asc' }];
 const nameOf = { select: { name: true } };
 const idOnly = { select: { id: true } };
+const labelOnly = { select: { label: true } };
 const withPlaceKey = (data) => ({ ...data, scopeKey: placeKey(data) });
 const placeNames = { country: nameOf, originCountry: nameOf, state: nameOf };
 const forPlace = { include: { service: nameOf, ...placeNames }, hasPlace: true, hasContent: true };
@@ -24,6 +28,22 @@ const pageKey = (data) => {
   return place === '-:-' ? data.serviceId : `${data.serviceId}:${place}`;
 };
 
+const names = { select: { id: true, name: true } };
+const limits = { services: names, countries: names, states: names };
+const LIMITED = ['options', 'visaCategories', 'processingOptions', 'translationOptions'];
+/** Turns lists of ids into relations. */
+const withLinks =
+  (relations) =>
+  (data, { isNew }) => {
+    const result = { ...data };
+    for (const [key, relation] of Object.entries(relations)) {
+      result[relation] = { [isNew ? 'connect' : 'set']: data[key].map((id) => ({ id })) };
+      delete result[key];
+    }
+    return result;
+  };
+const LIMIT_LINKS = { serviceIds: 'services', countryIds: 'countries', stateIds: 'states' };
+
 /**
  * Everything the admin can manage. Each entry gets list, create, update, status, archive and
  * delete endpoints. To manage something new, add its model, its schema and one entry here.
@@ -41,6 +61,13 @@ const pageKey = (data) => {
  * toItem:      changes an item before it is sent to the admin
  * conflict:    items of one service that may not be live together: find(items, changedIds) returns
  *              a pair or null, and describe(pair) the message
+ * hasOrder:    the admin can put all items of a list in order at once
+ * labelOf:     has a fixed value, which is made from this text when it is left empty
+ * valueWithin: the values are unique only among items with the same value in this column
+ * limitOf:     relations to options that are limited to the item. While there are any it cannot be
+ *              deleted, because an option without limits would be offered everywhere.
+ * protectedBy: a column. Items with something in it cannot be archived or deleted.
+ * validate:    async rule for a form, which throws when it is broken: (input, id)
  * check:       extra rule for saved data, returning { field, message } when it is broken
  */
 export const RESOURCES = Object.freeze({
@@ -65,16 +92,13 @@ export const RESOURCES = Object.freeze({
     hasPublish: true,
     hasType: true,
     hasSlug: true,
-    toData: ({ countryIds, originCountryIds, stateIds, cityIds, ...data }, { isNew }) => {
-      const link = (ids) => ({ [isNew ? 'connect' : 'set']: ids.map((id) => ({ id })) });
-      return {
-        ...data,
-        countries: link(countryIds),
-        originCountries: link(originCountryIds),
-        states: link(stateIds),
-        cities: link(cityIds),
-      };
-    },
+    limitOf: LIMITED,
+    toData: withLinks({
+      countryIds: 'countries',
+      originCountryIds: 'originCountries',
+      stateIds: 'states',
+      cityIds: 'cities',
+    }),
   },
   categories: {
     model: 'legalizationCategory',
@@ -111,6 +135,10 @@ export const RESOURCES = Object.freeze({
     schema: schemas.processingOptionSchema,
     searchField: 'name',
     orderBy: byOrderAnd('name'),
+    include: limits,
+    hasOrder: true,
+    labelOf: ({ name }) => name,
+    toData: withLinks(LIMIT_LINKS),
   },
   'processing-times': {
     model: 'legalizationProcessingTime',
@@ -151,9 +179,11 @@ export const RESOURCES = Object.freeze({
       visaCategory: { select: { name: true, isActive: true } },
     },
     searchWhere: (q) => ({
-      OR: ['service', 'country', 'originCountry', 'state', 'city', 'visaCategory'].map((relation) => ({
-        [relation]: { name: { contains: q } },
-      })),
+      OR: ['service', 'country', 'originCountry', 'state', 'city', 'visaCategory'].map(
+        (relation) => ({
+          [relation]: { name: { contains: q } },
+        }),
+      ),
     }),
     hasPlace: true,
     hasPublish: true,
@@ -169,12 +199,25 @@ export const RESOURCES = Object.freeze({
     schema: schemas.visaCategorySchema,
     searchField: 'name',
     orderBy: byOrderAnd('name'),
+    include: limits,
+    hasOrder: true,
+    labelOf: ({ name }) => name,
+    toData: withLinks(LIMIT_LINKS),
   },
   translations: {
     model: 'legalizationTranslationOption',
     schema: schemas.translationOptionSchema,
-    searchField: 'sourceLanguage',
-    orderBy: [...byOrderAnd('sourceLanguage'), { targetLanguage: 'asc' }],
+    searchWhere: (q) => ({
+      OR: ['sourceLanguage', 'targetLanguage'].map((relation) => ({
+        [relation]: { label: { contains: q } },
+      })),
+    }),
+    orderBy: [{ sortOrder: 'asc' }, { sourceLanguage: { label: 'asc' } }],
+    include: { ...limits, sourceLanguage: labelOnly, targetLanguage: labelOnly },
+    hasOrder: true,
+    labelOf: ({ sourceLanguageId, targetLanguageId }) =>
+      findTranslationName(sourceLanguageId, targetLanguageId),
+    toData: withLinks(LIMIT_LINKS),
   },
   faqs: {
     model: 'legalizationFaq',
@@ -208,7 +251,7 @@ export const RESOURCES = Object.freeze({
     orderBy: [{ event: 'asc' }],
     isFixed: true,
     check: ({ event, isActive, recipient }) =>
-      event === 'ENQUIRY_TEAM' && isActive && !recipient
+      isToTeam(event) && isActive && !recipient
         ? { field: 'body.recipient', message: 'Enter the email address of your team' }
         : null,
   },
@@ -260,8 +303,10 @@ export const RESOURCES = Object.freeze({
     model: 'legalizationOptionList',
     schema: schemas.optionListSchema,
     searchField: 'name',
-    orderBy: [{ name: 'asc' }],
+    orderBy: byOrderAnd('name'),
     include: { _count: { select: { options: true } } },
+    hasOrder: true,
+    protectedBy: 'key',
   },
   options: {
     model: 'legalizationOption',
@@ -269,11 +314,18 @@ export const RESOURCES = Object.freeze({
     searchField: 'label',
     parentField: 'optionListId',
     orderBy: [{ optionList: { name: 'asc' } }, ...byOrderAnd('label')],
-    include: { optionList: nameOf },
+    include: { optionList: nameOf, ...limits, dependsOn: { select: { id: true, label: true } } },
+    hasOrder: true,
+    labelOf: ({ label }) => label,
+    valueWithin: 'optionListId',
+    limitOf: ['dependents'],
+    validate: checkDependencies,
+    toData: withLinks({ ...LIMIT_LINKS, dependsOnIds: 'dependsOn' }),
   },
   countries: {
     model: 'country',
     schema: schemas.countrySchema,
+    limitOf: LIMITED,
     searchField: 'name',
     orderBy: byOrderAnd('name'),
     hasSlug: true,
@@ -281,6 +333,7 @@ export const RESOURCES = Object.freeze({
   states: {
     model: 'state',
     schema: schemas.stateSchema,
+    limitOf: LIMITED,
     searchField: 'name',
     parentField: 'countryId',
     orderBy: [{ country: { name: 'asc' } }, ...byOrderAnd('name')],

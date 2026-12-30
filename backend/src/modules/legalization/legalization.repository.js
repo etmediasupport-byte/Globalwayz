@@ -4,7 +4,26 @@ import { AppError } from '../../utils/AppError.js';
 const ACTIVE = { isActive: true };
 const BY_ORDER = [{ sortOrder: 'asc' }, { name: 'asc' }];
 const ID_AND_NAME = { id: true, name: true };
-const VISIBLE_SERVICE = { ...ACTIVE, isPublished: true, category: ACTIVE };
+const ids = { select: { id: true } };
+const LIMITS = { services: ids, countries: ids, states: ids };
+const FEE = { extraFee: true, extraFeePer: true, currency: true };
+const LANGUAGES = {
+  sourceLanguage: { select: { label: true } },
+  targetLanguage: { select: { label: true } },
+};
+const translationName = ({ sourceLanguage, targetLanguage }) =>
+  `${sourceLanguage.label} to ${targetLanguage.label}`;
+/** Names a translation after its languages. */
+export const toTranslation = ({ sourceLanguage, targetLanguage, ...option }) => ({
+  ...option,
+  name: translationName({ sourceLanguage, targetLanguage }),
+});
+const ACTIVE_TRANSLATION = {
+  isActive: true,
+  sourceLanguage: { isActive: true },
+  targetLanguage: { isActive: true },
+};
+export const VISIBLE_SERVICE = { ...ACTIVE, isPublished: true, category: ACTIVE };
 
 // --- Admin: any entry of RESOURCES ---
 
@@ -52,10 +71,14 @@ const serviceIdsOf = (model, where) => async (prisma) =>
   );
 
 export async function createItem(resource, data) {
-  return withoutConflict(resource, () => [data.serviceId], async (db) => {
-    const item = await db[resource.model].create({ data, include: resource.include });
-    return [item, [item.id]];
-  });
+  return withoutConflict(
+    resource,
+    () => [data.serviceId],
+    async (db) => {
+      const item = await db[resource.model].create({ data, include: resource.include });
+      return [item, [item.id]];
+    },
+  );
 }
 
 export async function updateItem(resource, id, data) {
@@ -65,6 +88,66 @@ export async function updateItem(resource, id, data) {
     await db[model].update({ where: { id }, data, include }),
     [id],
   ]);
+}
+
+/** How many items of other kinds are limited to this one. */
+export async function countLimited({ model, limitOf }, id) {
+  const prisma = await getPrisma();
+  const item = await prisma[model].findUnique({
+    where: { id },
+    select: { _count: { select: Object.fromEntries(limitOf.map((key) => [key, true])) } },
+  });
+  return Object.values(item?._count ?? {}).reduce((total, count) => total + count, 0);
+}
+
+export async function reorderItems({ model }, itemIds) {
+  const prisma = await getPrisma();
+  await prisma.$transaction(
+    itemIds.map((id, index) =>
+      prisma[model].update({ where: { id }, data: { sortOrder: index + 1 }, select: { id: true } }),
+    ),
+  );
+}
+
+/** within: as for findValuesLike. */
+export async function findLastPosition({ model }, within) {
+  const prisma = await getPrisma();
+  const { _max: last } = await prisma[model].aggregate({
+    where: within,
+    _max: { sortOrder: true },
+  });
+  return last.sortOrder ?? 0;
+}
+
+/** within: { column: value }, or empty when values are unique in the whole table. */
+export async function findValuesLike({ model }, start, within) {
+  const prisma = await getPrisma();
+  const rows = await prisma[model].findMany({
+    where: { ...within, value: { startsWith: start } },
+    select: { value: true },
+  });
+  return rows.map(({ value }) => value);
+}
+
+/** Every option with those it depends on. */
+export async function findOptionLinks() {
+  const prisma = await getPrisma();
+  return prisma.legalizationOption.findMany({
+    select: { id: true, optionListId: true, dependsOn: ids },
+  });
+}
+
+export async function findTranslationName(sourceId, targetId) {
+  const prisma = await getPrisma();
+  const languages = await prisma.legalizationOption.findMany({
+    where: { id: { in: [sourceId, targetId] } },
+    select: { id: true, label: true },
+  });
+  const labelOf = (id) => languages.find((language) => language.id === id)?.label ?? '';
+  return translationName({
+    sourceLanguage: { label: labelOf(sourceId) },
+    targetLanguage: { label: labelOf(targetId) },
+  });
 }
 
 export async function deleteItem({ model }, id) {
@@ -108,18 +191,26 @@ export async function findReferences() {
     optionLists,
     processingOptions,
     translationOptions,
+    options,
   ] = await Promise.all([
     prisma.legalizationService.findMany(tree),
     prisma.legalizationCategory.findMany(tree),
     prisma.country.findMany(byName),
     prisma.state.findMany({ ...byName, select: { ...byName.select, countryId: true } }),
     prisma.city.findMany({ ...byName, select: { ...byName.select, stateId: true } }),
-    prisma.legalizationVisaCategory.findMany(byName),
-    prisma.legalizationOptionList.findMany(byName),
+    prisma.legalizationVisaCategory.findMany({
+      select: { ...byName.select, ...LIMITS },
+      orderBy: BY_ORDER,
+    }),
+    prisma.legalizationOptionList.findMany({
+      select: { ...byName.select, key: true, description: true },
+      orderBy: BY_ORDER,
+    }),
     prisma.legalizationProcessingOption.findMany({
       select: {
         ...byName.select,
         isForAllServices: true,
+        ...LIMITS,
         // Where a service or place changes it, so that forms offer only what is available.
         times: {
           where: ACTIVE,
@@ -135,8 +226,18 @@ export async function findReferences() {
       orderBy: BY_ORDER,
     }),
     prisma.legalizationTranslationOption.findMany({
-      select: { id: true, sourceLanguage: true, targetLanguage: true, archivedAt: true },
-      orderBy: { sourceLanguage: 'asc' },
+      select: { id: true, isActive: true, archivedAt: true, ...LANGUAGES, ...LIMITS },
+      orderBy: { sortOrder: 'asc' },
+    }),
+    prisma.legalizationOption.findMany({
+      select: {
+        id: true,
+        label: true,
+        isActive: true,
+        archivedAt: true,
+        optionList: { select: { id: true, name: true, key: true } },
+      },
+      orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
     }),
   ]);
   return {
@@ -148,7 +249,8 @@ export async function findReferences() {
     visaCategories,
     optionLists,
     processingOptions,
-    translationOptions,
+    translationOptions: translationOptions.map(toTranslation),
+    options,
   };
 }
 
@@ -215,7 +317,6 @@ export async function createRows(entries, { skipDuplicates = false } = {}) {
 
 // --- Prices and availability ---
 
-const ids = { select: { id: true } };
 const place = { select: { id: true, name: true, slug: true, isActive: true } };
 
 /** The part of a query that keeps rows for these choices: each part must match, or be empty. */
@@ -319,7 +420,11 @@ export async function findMatchingPrices(serviceId, choices, { withDrafts = fals
 
 export async function findActiveProcessingOptions() {
   const prisma = await getPrisma();
-  return prisma.legalizationProcessingOption.findMany({ where: ACTIVE, orderBy: BY_ORDER });
+  return prisma.legalizationProcessingOption.findMany({
+    where: ACTIVE,
+    include: LIMITS,
+    orderBy: BY_ORDER,
+  });
 }
 
 export async function findMatchingProcessingTimes(serviceId, choices) {
@@ -331,7 +436,39 @@ export async function findMatchingProcessingTimes(serviceId, choices) {
 
 export async function findActiveTranslationOption(id) {
   const prisma = await getPrisma();
-  return prisma.legalizationTranslationOption.findFirst({ where: { ...ACTIVE, id } });
+  const option = await prisma.legalizationTranslationOption.findFirst({
+    where: { ...ACTIVE_TRANSLATION, id },
+    include: LANGUAGES,
+  });
+  return option && toTranslation(option);
+}
+
+/**
+ * The chosen visa category and options that cost extra. Also inactive ones: whether a choice is
+ * still allowed is checked before this.
+ */
+export async function findChosenExtras({ visaCategoryId, optionIds = [] }) {
+  const prisma = await getPrisma();
+  const costsExtra = { extraFee: { gt: 0 } };
+  const [visaCategory, options] = await Promise.all([
+    visaCategoryId
+      ? prisma.legalizationVisaCategory.findFirst({
+          where: { id: visaCategoryId, ...costsExtra },
+          select: { ...ID_AND_NAME, ...FEE },
+        })
+      : null,
+    optionIds.length > 0
+      ? prisma.legalizationOption.findMany({
+          where: { id: { in: optionIds }, ...costsExtra },
+          select: { id: true, label: true, ...FEE },
+          orderBy: [{ optionList: { sortOrder: 'asc' } }, { label: 'asc' }],
+        })
+      : [],
+  ]);
+  return [
+    ...(visaCategory ? [visaCategory] : []),
+    ...options.map(({ label, ...option }) => ({ ...option, name: label })),
+  ];
 }
 
 export async function findActiveNotification(event) {
@@ -351,7 +488,6 @@ const SERVICE_CARD = {
   categoryId: true,
   parentId: true,
   isFeatured: true,
-  showInNav: true,
 };
 
 export async function findVisibleServices() {
@@ -554,7 +690,11 @@ async function findServiceDetails(where) {
       parent: {
         select: { name: true, slug: true, isActive: true, isPublished: true },
       },
-      children: { where: VISIBLE_SERVICE, select: SERVICE_CARD, orderBy: BY_ORDER },
+      children: {
+        where: VISIBLE_SERVICE,
+        select: SERVICE_CARD,
+        orderBy: BY_ORDER,
+      },
     },
   });
 }
@@ -563,6 +703,52 @@ export const findVisibleServiceBySlug = (slug) => findServiceDetails({ ...VISIBL
 
 /** Whether or not customers can see it. For previews in the dashboard. */
 export const findServiceById = (id) => findServiceDetails({ id });
+
+/** Published before, but now inactive or archived. Drafts are not mentioned to anyone. */
+export async function isWithdrawnService(slug) {
+  const prisma = await getPrisma();
+  return (await prisma.legalizationService.count({ where: { slug, isPublished: true } })) > 0;
+}
+
+export async function isKnownPlace(kind, slug) {
+  const prisma = await getPrisma();
+  return (await prisma[PLACE_PAGES[kind].model].count({ where: { slug } })) > 0;
+}
+
+/** Whether every part of a combination's address exists and belongs to the one before it. */
+export async function areKnownPlaces({ destination, originCountry, state, city }) {
+  const prisma = await getPrisma();
+  const count = (model, where) => (where.slug ? prisma[model].count({ where }) : 1);
+  const counts = await Promise.all([
+    count('country', { slug: destination }),
+    count('country', { slug: originCountry }),
+    count('state', { slug: state, country: { slug: originCountry } }),
+    count('city', { slug: city, state: { slug: state } }),
+  ]);
+  return counts.every(Boolean);
+}
+
+/** What the sitemap is made of. */
+export async function findSitemap() {
+  const prisma = await getPrisma();
+  const list = (kind) =>
+    prisma[PLACE_PAGES[kind].model].findMany({
+      where: PLACE_PAGES[kind].where,
+      select: { slug: true, ...(kind === 'cities' && { state: { select: { slug: true } } }) },
+      orderBy: { slug: 'asc' },
+    });
+  const [services, countries, states, cities, seo] = await Promise.all([
+    findVisibleOffers({}),
+    list('countries'),
+    list('states'),
+    list('cities'),
+    prisma.legalizationSeo.findMany({
+      where: ACTIVE,
+      select: { serviceId: true, ...PLACE_KEYS, isIndexed: true },
+    }),
+  ]);
+  return { services, countries, states, cities, seo };
+}
 
 export async function findActiveSeo(pageKey) {
   const prisma = await getPrisma();
@@ -585,11 +771,21 @@ export async function findActiveFields(serviceId, choices = {}) {
       label: true,
       helpText: true,
       isRequired: true,
+      isInCalculator: true,
       optionList: {
         select: {
+          isActive: true,
           options: {
             where: ACTIVE,
-            select: { id: true, label: true },
+            select: {
+              id: true,
+              label: true,
+              value: true,
+              description: true,
+              ...FEE,
+              ...LIMITS,
+              dependsOn: ids,
+            },
             orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
           },
         },
@@ -614,12 +810,28 @@ export async function findActiveChoices() {
       where: { ...ACTIVE, state: { ...ACTIVE, country: ACTIVE } },
       select: { ...ID_AND_NAME, stateId: true },
     }),
-    prisma.legalizationVisaCategory.findMany(query),
+    prisma.legalizationVisaCategory.findMany({
+      ...query,
+      select: { ...ID_AND_NAME, description: true, ...FEE, ...LIMITS },
+    }),
     prisma.legalizationTranslationOption.findMany({
-      where: ACTIVE,
-      select: { id: true, sourceLanguage: true, targetLanguage: true, pricePerPage: true },
-      orderBy: [{ sortOrder: 'asc' }, { sourceLanguage: 'asc' }],
+      where: ACTIVE_TRANSLATION,
+      select: {
+        id: true,
+        description: true,
+        pricePerPage: true,
+        currency: true,
+        ...LANGUAGES,
+        ...LIMITS,
+      },
+      orderBy: [{ sortOrder: 'asc' }, { sourceLanguage: { label: 'asc' } }],
     }),
   ]);
-  return { countries, states, cities, visaCategories, translationOptions };
+  return {
+    countries,
+    states,
+    cities,
+    visaCategories,
+    translationOptions: translationOptions.map(toTranslation),
+  };
 }

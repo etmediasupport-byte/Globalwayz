@@ -13,7 +13,7 @@ export const targetSchema = z
     stateId: optionalId,
     cityId: optionalId,
   })
-  .refine((target) => target[REQUIRED[target.kind]], 'Choose what this page is about');
+  .refine((target) => !REQUIRED[target.kind] || target[REQUIRED[target.kind]], 'Choose what this page is about');
 
 export const saveSchema = z.object({
   target: targetSchema,

@@ -8,6 +8,10 @@ import { paragraph, picture, PNG, text, wordFile } from '../helpers/wordFile.js'
 
 vi.mock('../../src/modules/auth/auth.service.js', () => ({ getSessionUser: vi.fn() }));
 vi.mock('../../src/modules/legalization/legalization.repository.js');
+// No form templates, so the questions of the service are used.
+vi.mock('../../src/modules/legalization/forms.repository.js', () => ({
+  findAssignedForms: async () => [],
+}));
 vi.mock('../../src/modules/cms/cms.repository.js');
 
 // Imported pictures are really saved, so they go to a temporary folder.
@@ -201,7 +205,7 @@ describe('sections', () => {
   it('fills in the settings of every type, and keeps the order', () => {
     const { sections } = cleanPage(page(...SECTION_TYPES.map((type) => ({ type }))));
     expect(sections.map(({ type }) => type)).toEqual(SECTION_TYPES);
-    expect(SECTION_TYPES).toHaveLength(15);
+    expect(SECTION_TYPES).toHaveLength(16);
     for (const section of sections) {
       expect(section).toMatchObject({ isVisible: true, title: '', buttons: [], background: { style: 'none' } });
     }
@@ -281,10 +285,20 @@ describe('preview', () => {
     catalogue.findServiceContent.mockResolvedValue({
       heroes: [], sections: [], faqs: [], reviews: [], documents: [],
     });
+    catalogue.findVisibleOffers.mockResolvedValue([]);
+    catalogue.findMainContent.mockResolvedValue({ faqs: [], reviews: [] });
     catalogue.findActiveChoices.mockResolvedValue({
       countries: [], states: [], cities: [], visaCategories: [], translationOptions: [],
     });
     repository.findPage.mockResolvedValue(DRAFT);
+  });
+
+  it('shows a standard page with an example', async () => {
+    repository.findExamples.mockResolvedValue({ serviceId: ID });
+    const query = { kind: 'SERVICE_TEMPLATE', serviceId: undefined };
+    const { body } = await preview(query);
+    expect(body.service).toMatchObject({ name: 'Degree', pageSections: [{ title: 'Draft title' }] });
+    expect((await preview({ ...query, kind: 'PLACE_TEMPLATE' })).body.code).toBe('NO_EXAMPLE');
   });
 
   it('shows the draft of a service that is not published, or an earlier version', async () => {
@@ -449,6 +463,40 @@ describe('inheritance', () => {
     expect(await getPublishedSections(TARGET)).toEqual(toPublicSections(STANDARD_PAGE));
   });
 
+  it('follows the published standard page, and its shared entries where a page has none', async () => {
+    const entry = (title) => [{ id: 'i', title }];
+    repository.findPublished.mockResolvedValue([]);
+    repository.findPublishedTemplate.mockResolvedValue(
+      page(
+        { type: 'hero' },
+        { type: 'benefits', items: entry('Standard') },
+        { type: 'how-it-works', items: entry('Stage') },
+        { type: 'faqs', items: entry('Only there') },
+      ),
+    );
+    const shown = async (target = TARGET) =>
+      (await getPublishedSections(target)).map(({ type, items }) => [type, items?.[0]?.title]);
+    expect(await shown()).toEqual([
+      ['hero', undefined],
+      ['benefits', 'Standard'],
+      ['how-it-works', 'Stage'],
+      ['faqs', 'Only there'],
+    ]);
+    expect(repository.findPublishedTemplate).toHaveBeenLastCalledWith('SERVICE_TEMPLATE');
+    await shown({ kind: 'STATE', stateId: 's' });
+    expect(repository.findPublishedTemplate).toHaveBeenLastCalledWith('PLACE_TEMPLATE');
+
+    repository.findPublished.mockResolvedValue([row('own', {})]);
+    repository.findPublishedDocument.mockResolvedValue(
+      page({ type: 'benefits' }, { type: 'how-it-works', items: entry('Own') }, { type: 'faqs' }),
+    );
+    expect(await shown()).toEqual([
+      ['benefits', 'Standard'],
+      ['how-it-works', 'Own'],
+      ['faqs', undefined],
+    ]);
+  });
+
   it('copies the page of a combination only to one without a page', async () => {
     const source = { draftDocument: page(), version: 2, publishedDocument: page(), publishedVersion: 2 };
     repository.findPage.mockImplementation(async ({ targetKey }) =>
@@ -552,7 +600,8 @@ describe('Word import', () => {
     expect((await request(app).post(`${CMS}/import`)).status).toBe(400);
   });
 
-  it('refuses files that are too large, packed or unpacked', async () => {
+  // Packing 100 MB takes a while on a slow computer.
+  it('refuses files that are too large, packed or unpacked', { timeout: 30_000 }, async () => {
     expect((await send(Buffer.alloc(10 * 1024 * 1024 + 1))).status).toBe(413);
     // About 100 KB that unpacks to more than 100 MB.
     const bomb = await wordFile(paragraph(text('x')), {

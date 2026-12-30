@@ -1,5 +1,6 @@
 import { toDay, today } from '../../utils/days.js';
 import { divide, fromHundredths, percentOf, toHundredths } from '../../utils/money.js';
+import { isOptionOffered } from './legalization.options.js';
 import { byCloseness, closeness, completeOrigin, isOffered } from './legalization.places.js';
 import * as repository from './legalization.repository.js';
 
@@ -26,14 +27,21 @@ export const CHARGE_TYPES = {
 
 // --- Processing options ---
 
-/** What a service offers at a place. times: the changes made for the service and matching places. */
-export function availableOptions(options, times) {
+/**
+ * What a service offers at a place. times: the changes made for the service and matching places,
+ * which count more than the limits of the option itself.
+ */
+export function availableOptions(options, times, choices = {}) {
   const closest = new Map();
   for (const time of byCloseness(times)) {
     if (!closest.has(time.processingOptionId)) closest.set(time.processingOptionId, time);
   }
   return options
-    .filter(({ id, isForAllServices }) => closest.get(id)?.isAvailable ?? isForAllServices)
+    .filter(
+      (option) =>
+        closest.get(option.id)?.isAvailable ??
+        (option.isForAllServices && isOptionOffered(option, choices)),
+    )
     .map((option) => {
       const time = closest.get(option.id);
       return {
@@ -116,7 +124,12 @@ export function findConflict(rules, changedIds) {
         item.id !== rule.id &&
         SAME_KIND.every((key) => (item[key] ?? null) === (rule[key] ?? null)) &&
         overlaps(rule.quantityMin, rule.quantityMax, item.quantityMin, item.quantityMax) &&
-        overlaps(toDay(rule.startsOn), toDay(rule.endsOn), toDay(item.startsOn), toDay(item.endsOn)),
+        overlaps(
+          toDay(rule.startsOn),
+          toDay(rule.endsOn),
+          toDay(item.startsOn),
+          toDay(item.endsOn),
+        ),
     );
     if (other) return { rule, other };
   }
@@ -139,8 +152,11 @@ export const describeConflict = ({ other }) =>
 
 const sum = (values) => values.reduce((total, value) => total + value, 0n);
 
-/** The charges of the rule, and those of the speed and translation unless the rule has its own. */
-function chargesFor(rule, { option, translation }) {
+/**
+ * The charges of the rule, those of the speed and translation unless the rule has its own, and those
+ * of other options that cost extra.
+ */
+function chargesFor(rule, { option, translation, extras = [] }) {
   const has = (wanted) => rule.charges.some(({ type }) => type === wanted);
   const charges = rule.charges
     .filter(({ type }) => type !== 'TRANSLATION' || translation)
@@ -161,6 +177,16 @@ function chargesFor(rule, { option, translation }) {
       amount: translation.pricePerPage,
       per: 'PAGE',
       currency: translation.currency,
+      isTaxable: true,
+    });
+  }
+  for (const { name, extraFee, extraFeePer, currency } of extras) {
+    charges.push({
+      type: 'ADDITIONAL',
+      name,
+      amount: extraFee,
+      per: extraFeePer,
+      currency,
       isTaxable: true,
     });
   }
@@ -192,12 +218,14 @@ function applyDiscount({ kind, value, appliesTo }, lines) {
 
 /**
  * The full price of one rule, or { problem } when it has none.
- * choices: { option, translation, documentCount, translationPages }
+ * choices: { option, translation, extras, documentCount, translationPages }
  */
 export function applyRule(rule, choices) {
   if (rule.mode === 'CUSTOM_QUOTE') return { problem: 'This rule asks for a custom quote' };
   // The extra charge of a speed or translation alone is not the price of the service.
-  if (!rule.charges.some(({ type, amount }) => type !== 'TRANSLATION' && toHundredths(amount) > 0n)) {
+  if (
+    !rule.charges.some(({ type, amount }) => type !== 'TRANSLATION' && toHundredths(amount) > 0n)
+  ) {
     return { problem: 'This rule has no charges above zero' };
   }
 
@@ -308,7 +336,8 @@ function cheapest(speeds) {
 }
 
 /**
- * Works out the price for a service and the customer's choices.
+ * Works out the price for a service and the customer's choices. optionIds in the input are the
+ * options chosen from lists.
  *
  * quote:    for customers. total is null when the service is not offered or needs a custom quote.
  * snapshot: what the quote was based on, to be saved with it
@@ -319,7 +348,7 @@ function cheapest(speeds) {
 export async function priceService(serviceId, input, { withDrafts = false, day = today() } = {}) {
   const choices = await completeOrigin(input);
   const documentCount = choices.documentCount ?? 1;
-  const [service, rules, options, times, translation] = await Promise.all([
+  const [service, rules, options, times, translation, extras] = await Promise.all([
     repository.findOffer(serviceId, choices),
     repository.findMatchingPrices(serviceId, choices, { withDrafts }),
     repository.findActiveProcessingOptions(),
@@ -327,6 +356,7 @@ export async function priceService(serviceId, input, { withDrafts = false, day =
     choices.translationOptionId
       ? repository.findActiveTranslationOption(choices.translationOptionId)
       : null,
+    repository.findChosenExtras(choices),
   ]);
 
   const priceWith = (option) => {
@@ -336,13 +366,17 @@ export async function priceService(serviceId, input, { withDrafts = false, day =
       ? applyRule(rule, {
           option,
           translation,
+          extras,
           documentCount,
           translationPages: choices.translationPages,
         })
       : { problem: 'No pricing rule applies' };
     return { option, criteria, rule, price };
   };
-  const speeds = availableOptions(options, times).map(priceWith);
+  const speeds = availableOptions(options, times, {
+    ...choices,
+    serviceId,
+  }).map(priceWith);
   const chosen =
     speeds.find(({ option }) => option.id === choices.processingOptionId) ??
     cheapest(speeds) ??
@@ -377,11 +411,11 @@ export async function priceService(serviceId, input, { withDrafts = false, day =
       processingOption: option,
       translationOption: translation && {
         id: translation.id,
-        sourceLanguage: translation.sourceLanguage,
-        targetLanguage: translation.targetLanguage,
+        name: translation.name,
         pricePerPage: fromHundredths(toHundredths(translation.pricePerPage)),
         currency: translation.currency,
       },
+      extras,
       translationPages: translation ? (choices.translationPages ?? 0) : 0,
     },
     rules: explain(rules, rule, criteria),

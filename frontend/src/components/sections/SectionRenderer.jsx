@@ -3,6 +3,7 @@ import { sectionType } from '../../constants/sectionTypes.js';
 import { HeroSection } from './HeroSection.jsx';
 import { hasOwnContent, SECTIONS } from './registry.js';
 import { SectionFrame } from './SectionFrame.jsx';
+import { StructuredData } from './StructuredData.jsx';
 
 /** Links such as #documents go to the first section of that type, and #documents-2 to the next. */
 function withAnchors(sections) {
@@ -39,7 +40,7 @@ function Section({ section, data, anchor }) {
  *
  * data: made by pageData.jsx from what the API returns for the page
  */
-export function SectionRenderer({ sections, data }) {
+export function SectionRenderer({ sections, data: page }) {
   // The section a link points to exists only now, after the page was loaded.
   useEffect(() => {
     const anchor = window.location.hash.slice(1);
@@ -47,8 +48,17 @@ export function SectionRenderer({ sections, data }) {
   }, []);
 
   const main = sections.find(({ type }) => type === 'hero');
+  const data = {
+    ...page,
+    hasCalculator: Boolean(page.calculator && main?.showsCalculator),
+    hasForm: sections.some(({ type, showsForm }) => type === 'contact' && showsForm),
+  };
+  const faqs = sections
+    .filter(({ type }) => type === 'faqs')
+    .flatMap((section) => SECTIONS.faqs.read(section, data)?.items ?? []);
   return (
     <>
+      {!data.enquiry.isPreview && <StructuredData trail={data.trail} faqs={faqs} />}
       {!main && <h1 className="sr-only">{data.hero.title}</h1>}
       {withAnchors(sections).map(({ section, anchor }) =>
         section.type === 'hero' ? (

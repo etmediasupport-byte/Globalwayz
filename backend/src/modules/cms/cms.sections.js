@@ -75,6 +75,7 @@ const TYPES = {
   faqs: { showsRecords, items: item({}) },
   reviews: { showsRecords, items: item({ rating: z.number().int().min(1).max(5).catch(5) }) },
   related: { showsRecords, serviceIds: z.array(z.guid()).default([]) },
+  cta: { showsApply: flag(true), showsContact: flag(true) },
   contact: { showsForm: flag(true) },
 };
 export const SECTION_TYPES = Object.keys(TYPES);
@@ -96,21 +97,50 @@ const pageSchema = z.object({
     ),
 });
 
-/** What a page looks like until someone arranges it. Also used by the migration of old pages. */
+/** The order of a page until an admin publishes the standard page. It holds no texts. */
 export const STANDARD_PAGE = pageSchema.parse({
   type: 'page',
   sections: [
     'hero',
     'overview',
-    'related',
-    'eligibility',
     'documents',
+    'eligibility',
+    'how-it-works',
     'steps',
     'timeline',
+    'pricing',
+    'benefits',
     'faqs',
     'reviews',
+    'related',
+    'cta',
     'contact',
   ].map((type) => ({ id: type, type })),
+});
+
+/** Say the same on most pages. Left empty, they show the entries of the published standard page. */
+const SHARED = ['how-it-works', 'benefits'];
+const isShared = ({ type }) => SHARED.includes(type);
+
+/** Fills the empty shared sections of a page from the standard page, if one is published. */
+export function withSharedItems(page, template) {
+  const sources = template?.sections.filter(isShared) ?? [];
+  return {
+    ...page,
+    sections: page.sections.map((section) => {
+      if (!isShared(section) || section.items.length > 0) return section;
+      const source = sources.find(({ type, items }) => type === section.type && items.length > 0);
+      return source ? { ...section, items: source.items } : section;
+    }),
+  };
+}
+
+/** Where a new page starts: like the standard page, still following its shared entries. */
+export const startingPage = (template) => ({
+  ...template,
+  sections: template.sections.map((section) =>
+    isShared(section) ? { ...section, items: [] } : section,
+  ),
 });
 
 const nameOf = (section, index) =>

@@ -22,12 +22,15 @@ export const LEGALIZATION_PAGES = Object.freeze([
     label: 'Processing Time',
     tabs: ['processing-options', 'processing-times'],
   },
-  { path: 'visa-categories', label: 'Visa Categories', tabs: ['visa-categories'] },
-  { path: 'translations', label: 'Translation Options', tabs: ['translations'] },
+  {
+    path: 'master-data',
+    label: 'Dropdowns and Master Data',
+    tabs: ['master-data', 'option-lists'],
+  },
   {
     path: 'form-builder',
     label: 'Application Form Builder',
-    tabs: ['fields', 'option-lists', 'options', 'preview'],
+    tabs: ['forms', 'fields', 'preview'],
   },
   {
     path: 'applications',

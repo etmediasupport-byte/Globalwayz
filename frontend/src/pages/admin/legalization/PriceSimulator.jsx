@@ -9,6 +9,7 @@ import { LoadError } from '../../../components/ui/LoadError.jsx';
 import { simulatePrice } from '../../../services/legalizationService.js';
 import { formatDays } from '../../../utils/dates.js';
 import { formatMoney } from '../../../utils/money.js';
+import { isOptionOffered } from '../../../utils/options.js';
 import { priceSummary, scopeText } from '../../../utils/pricing.js';
 import { LEGALIZATION_KEY, useReferences } from './useLegalization.js';
 
@@ -119,6 +120,10 @@ export function PriceSimulator() {
     );
   }
   const isShown = serviceId && data && !error;
+  const offered = (options) =>
+    options.filter(
+      (option) => option.isActive && isOptionOffered(option, { ...choices, serviceId }),
+    );
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
       <section className="rounded-xl border border-line bg-white p-5 sm:p-6">
@@ -159,7 +164,11 @@ export function PriceSimulator() {
         </p>
         {lists && (
           <PriceChoices
-            lists={lists}
+            lists={{
+              ...lists,
+              visaCategories: offered(lists.visaCategories),
+              translationOptions: offered(lists.translationOptions),
+            }}
             choices={choices}
             setChoices={setChoices}
             quote={serviceId ? data?.withDrafts.quote : undefined}

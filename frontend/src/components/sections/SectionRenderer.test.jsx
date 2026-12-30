@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SECTION_TYPES } from '../../constants/sectionTypes.js';
@@ -24,6 +24,8 @@ const EMPTY = {
   showsRecords: true,
   showsCalculator: true,
   showsForm: true,
+  showsApply: true,
+  showsContact: true,
 };
 const sections = (...list) =>
   list.map((section, index) => ({ ...EMPTY, id: `s${index}`, ...section }));
@@ -57,6 +59,8 @@ const DESTINATION = {
   name: 'UAE',
   isoCode: 'AE',
   requirements: 'Embassy stamp',
+  faqs: [],
+  reviews: [],
   services: [
     { id: 's', name: 'Degree', slug: 'degree/uae', type: 'APOSTILLE' },
     { id: 't', name: 'Transcript', slug: 'transcript', type: 'APOSTILLE' },
@@ -65,7 +69,8 @@ const DESTINATION = {
 };
 
 function show(list, data = servicePageData(SERVICE)) {
-  legalizationService.getLegalizationQuote.mockResolvedValue(SERVICE.quote);
+  legalizationService.getLegalizationOverview.mockResolvedValue({ services: [] });
+  legalizationService.getLegalizationEstimate.mockResolvedValue({ quote: SERVICE.quote, fields: [] });
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
@@ -95,9 +100,74 @@ it('shows the sections in their order, and nothing at all for empty or unknown o
     { type: 'faqs', items: [{ id: 'q', title: 'How long?', text: 'A week' }] },
   ]);
   // Without a price, the pricing section offers a custom quote. The faqs without questions come first.
-  expect(shown(container)).toEqual(['contact', 'hero', 'pricing', 'faqs-2']);
-  expect(container.childNodes).toHaveLength(4);
+  expect(shown(container)).toEqual(['contact', 'hero', 'pricing', 'cta', 'faqs-2']);
+  expect(container.querySelectorAll(':scope > :not(script)')).toHaveLength(5);
   expect(screen.getAllByRole('heading', { level: 1 }).map((item) => item.textContent)).toEqual(['Degree']);
+});
+
+it('describes the page and its questions for search engines, without letting a text end the script', () => {
+  const container = show([
+    { type: 'faqs', items: [{ id: 'q', title: 'Safe?', text: '</script><b>No</b>' }] },
+  ]);
+  const script = container.querySelector('script');
+  expect(script.innerHTML).not.toContain('<');
+  const [crumbs, faqs] = JSON.parse(script.textContent)['@graph'];
+  expect(crumbs.itemListElement.map(({ name }) => name)).toEqual(['Home', 'All services', 'Degree']);
+  expect(crumbs.itemListElement[2].item).toMatch(/^http.*\/legalization\/degree$/);
+  expect(faqs.mainEntity[0].acceptedAnswer.text).toBe('</script><b>No</b>');
+  cleanup();
+  expect(
+    show([{ type: 'hero' }], servicePageData(SERVICE, { isPreview: true })).querySelector('script'),
+  ).toBeNull();
+});
+
+it('leads to the calculator and form of the page, or to their own pages without them', () => {
+  const links = () =>
+    ['Apply now', 'Contact us'].map((name) =>
+      screen.queryByRole('link', { name })?.getAttribute('href'),
+    );
+  show([{ type: 'hero' }, { type: 'cta' }, { type: 'contact' }]);
+  expect(links()).toEqual(['/#hero', '/#contact']);
+  cleanup();
+  show([{ type: 'hero', showsCalculator: false }, { type: 'cta' }]);
+  expect(links()).toEqual(['/apply', '/contact']);
+  cleanup();
+  show([{ type: 'cta', showsApply: false }]);
+  expect(links()).toEqual([undefined, '/contact']);
+});
+
+it('shows the price, the time and the documents at a glance, only when they are known', () => {
+  const option = { currency: 'INR', total: '2000.00' };
+  const { facts } = servicePageData({
+    ...SERVICE,
+    documents: [{ isRequired: true }, { isRequired: false }],
+    quote: {
+      isOffered: true,
+      total: '1500.00',
+      currency: 'INR',
+      processingOptions: [
+        { ...option, id: 'a', daysMin: 5, daysMax: 8 },
+        { ...option, id: 'b', daysMin: 2, daysMax: 3 },
+      ],
+    },
+  });
+  expect(facts.map(({ value }) => value)).toEqual(['₹1,500', '2 to 8 days', 1]);
+  expect(servicePageData(SERVICE).facts).toEqual([]);
+  expect(servicePageData({ ...SERVICE, quote: { isOffered: false } }).facts).toEqual([]);
+});
+
+it('links to related services', () => {
+  show(
+    [{ type: 'related' }],
+    servicePageData({
+      ...SERVICE,
+      related: [{ id: 'm', name: 'Marksheet', slug: 'marksheet/uae', type: 'APOSTILLE' }],
+    }),
+  );
+  expect(screen.getByRole('heading', { name: 'Related services' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: /Marksheet/ }).getAttribute('href')).toBe(
+    '/legalization/marksheet/uae',
+  );
 });
 
 it('keeps a title for the page when there is no hero', () => {
@@ -164,7 +234,10 @@ it('opens links of buttons in the right way', () => {
 });
 
 it('shows the same sections on the page of a place, where the calculator asks for the service', async () => {
-  legalizationService.getLegalizationService.mockResolvedValue(SERVICE);
+  legalizationService.getLegalizationService.mockResolvedValue({
+    ...SERVICE,
+    countries: [{ id: 'u', name: 'UAE' }],
+  });
   const container = show(
     [{ type: 'hero' }, { type: 'related' }, { type: 'eligibility' }, { type: 'pricing' }],
     placePageData(DESTINATION),
@@ -172,8 +245,8 @@ it('shows the same sections on the page of a place, where the calculator asks fo
   expect(shown(container)).toEqual(['hero', 'related', 'eligibility']);
   expect(screen.getByRole('heading', { name: 'Requirements for UAE' })).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Service'), { target: { value: 'degree' } });
-  expect(await screen.findByRole('button', { name: 'Request Custom Quote' })).toBeTruthy();
-  expect(legalizationService.getLegalizationQuote.mock.lastCall.slice(0, 2)).toMatchObject([
+  await waitFor(() => expect(legalizationService.getLegalizationEstimate).toHaveBeenCalled());
+  expect(legalizationService.getLegalizationEstimate.mock.lastCall.slice(0, 2)).toMatchObject([
     'degree',
     { countryId: 'u' },
   ]);

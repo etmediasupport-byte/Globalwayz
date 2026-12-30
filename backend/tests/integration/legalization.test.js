@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../src/modules/auth/auth.service.js', () => ({ getSessionUser: vi.fn() }));
 vi.mock('../../src/modules/legalization/legalization.repository.js');
+// No form templates, so the questions of the service are used.
+vi.mock('../../src/modules/legalization/forms.repository.js', () => ({
+  findAssignedForms: async () => [],
+}));
 vi.mock('../../src/modules/legalization/applications.repository.js');
 vi.mock('../../src/modules/cms/cms.repository.js');
 
@@ -245,6 +249,17 @@ it('escapes page details before adding them to the HTML', () => {
   expect(page).not.toContain('Old');
 });
 
+it('adds the address of the page, and what link previews show', () => {
+  const page = applyPageMeta(
+    '<meta name="description" content="Old" />',
+    { title: 'T', description: 'D', isIndexed: true },
+    'https://example.com/legalization/degree',
+  );
+  expect(page).toContain('<link rel="canonical" href="https://example.com/legalization/degree" />');
+  expect(page).toContain('<meta property="og:title" content="T" />');
+  expect(page).not.toContain('noindex');
+});
+
 it('fills in email templates', () => {
   expect(fillTemplate('Hi {{ name }}{{phone}}{{constructor}}', { name: 'Asha', phone: null })).toBe(
     'Hi Asha',
@@ -404,6 +419,8 @@ describe('content inheritance', () => {
       { id: 'service', ...row('service', null, null), serviceId: 's' },
       { ...row('uae', 'uae', null), serviceId: 's' },
     ]);
+    repository.findVisibleOffers.mockResolvedValue([]);
+    repository.findMainContent.mockResolvedValue({ faqs: [], reviews: [] });
     repository.findActiveChoices.mockResolvedValue({
       countries: [uae, { id: 'peru', name: 'Peru' }],
       states: [],
@@ -448,8 +465,8 @@ describe('content inheritance', () => {
     const types = async () =>
       (await open('?destination=uae')).body.service.pageSections.map(({ type }) => type);
     expect(await types()).toEqual([
-      'hero', 'overview', 'related', 'eligibility', 'documents', 'steps', 'timeline', 'faqs',
-      'reviews', 'contact',
+      'hero', 'overview', 'documents', 'eligibility', 'how-it-works', 'steps', 'timeline',
+      'pricing', 'benefits', 'faqs', 'reviews', 'related', 'cta', 'contact',
     ]);
     pages.findPublished.mockResolvedValue([{ id: 'p' }]);
     pages.findPublishedDocument.mockResolvedValue({
@@ -473,6 +490,85 @@ describe('content inheritance', () => {
     repository.findVisibleServices.mockResolvedValue([{ id: first }, { id: second }]);
     const { body } = await open();
     expect(ids(body.service.pageSections[0].services)).toEqual([second, first]);
+  });
+
+  it('links to services of the same category that are offered for the same places', async () => {
+    const other = (id, extra) => ({
+      id,
+      slug: id,
+      name: id,
+      categoryId: 'c',
+      hasMappings: false,
+      mappings: [],
+      ...extra,
+    });
+    repository.findVisibleServiceBySlug.mockResolvedValue({ ...service, categoryId: 'c' });
+    repository.findVisibleOffers.mockResolvedValue([
+      other('s'),
+      other('child', { parentId: 's' }),
+      other('elsewhere', { categoryId: 'd' }),
+      other('not-there', { countries: [{ id: 'peru' }] }),
+      other('everywhere'),
+      other('mapped', { hasMappings: true, mappings: [mapping] }),
+    ]);
+    const { related } = (await open('?destination=uae')).body.service;
+    expect(related.map(({ slug }) => slug)).toEqual(['everywhere', 'mapped/uae']);
+  });
+
+  it('shows the general questions and reviews where a service has none', async () => {
+    const content = await repository.findServiceContent();
+    repository.findServiceContent.mockResolvedValue({ ...content, reviews: [] });
+    repository.findMainContent.mockResolvedValue({ faqs: [{ id: 'x' }], reviews: [{ id: 'main' }] });
+    const { body } = await open('?destination=uae');
+    expect(ids(body.service.reviews)).toEqual(['main']);
+    expect(ids(body.service.faqs)).toEqual(['both']);
+  });
+
+  it('tells a page that was taken offline from one that never was', async () => {
+    repository.findVisibleServiceBySlug.mockResolvedValue(null);
+    expect((await open()).body.code).toBe('NOT_FOUND');
+    repository.isWithdrawnService.mockResolvedValue(true);
+    const { status, body } = await open();
+    expect([status, body.code]).toEqual([404, 'PAGE_UNAVAILABLE']);
+
+    const place = () => request(app).get('/api/v1/legalization/places/countries/peru');
+    expect((await place()).body.code).toBe('NOT_FOUND');
+    repository.isKnownPlace.mockResolvedValue(true);
+    expect((await place()).body.code).toBe('PAGE_UNAVAILABLE');
+  });
+
+  it('lists every page in the sitemap, except those hidden from search engines', async () => {
+    const kerala = { id: 'kerala', slug: 'kerala', name: 'Kerala', isActive: true };
+    const india = { id: 'india', slug: 'india', name: 'India', isActive: true };
+    const fromKerala = {
+      ...mapping,
+      originCountryId: 'india',
+      originCountry: india,
+      stateId: 'kerala',
+      state: kerala,
+    };
+    repository.findSitemap.mockResolvedValue({
+      services: [
+        { id: 's', slug: 'degree', hasMappings: true, mappings: [mapping, fromKerala] },
+        { id: 'secret', slug: 'secret', hasMappings: false, mappings: [] },
+      ],
+      countries: [uae],
+      states: [kerala],
+      cities: [{ slug: 'kochi', state: kerala }],
+      seo: [
+        { serviceId: 'secret', isIndexed: false },
+        { serviceId: 's', countryId: 'uae', originCountryId: 'india', isIndexed: false },
+        { serviceId: 's', countryId: 'uae', originCountryId: 'india', stateId: 'kerala', isIndexed: true },
+      ],
+    });
+    const { text, headers } = await request(app).get('/sitemap.xml');
+    expect(headers['content-type']).toContain('xml');
+    expect([...text.matchAll(/<loc>https?:\/\/[^/]+([^<]*)/g)].map(([, path]) => path)).toEqual([
+      '/', '/legalization', '/apply', '/contact',
+      '/legalization/degree', '/legalization/degree/uae', '/legalization/degree/uae/india/kerala',
+      '/destinations/uae', '/issued-in/kerala', '/issued-in/kerala/kochi',
+    ]);
+    expect((await request(app).get('/robots.txt')).text).toContain('Disallow: /admin');
   });
 
   it('has pages only for published combinations of active places', async () => {

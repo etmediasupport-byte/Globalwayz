@@ -25,7 +25,7 @@ export function createDraftSaver({ send, version: firstVersion, onChange }) {
 
   async function run(options) {
     if (isBlocked) throw new Error('Choose first which version to keep');
-    if (!isDirty && !options.event) return;
+    if (!isDirty && !options.event) return undefined;
     isDirty = false;
     lastSentAt = Date.now();
     onChange({ status: 'saving' });
@@ -33,6 +33,7 @@ export function createDraftSaver({ send, version: firstVersion, onChange }) {
       const page = await send({ version, document: read(), ...options });
       version = page.version;
       onChange({ status: isDirty ? 'unsaved' : 'saved', page });
+      return page;
     } catch (error) {
       isDirty = true;
       isBlocked = error.code === 'CONFLICT';
@@ -43,7 +44,7 @@ export function createDraftSaver({ send, version: firstVersion, onChange }) {
     }
   }
 
-  /** Saves now if anything changed, or always when an event is given. */
+  /** Saves now if anything changed, or always when an event is given. Resolves to what was saved. */
   function save(options = {}) {
     clearTimeout(timer);
     const result = queue.then(() => run(options));

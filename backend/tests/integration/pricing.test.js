@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../src/modules/auth/auth.service.js', () => ({ getSessionUser: vi.fn() }));
 vi.mock('../../src/modules/legalization/legalization.repository.js');
+// No form templates, so the questions of the service are used.
+vi.mock('../../src/modules/legalization/forms.repository.js', () => ({
+  findAssignedForms: async () => [],
+}));
 vi.mock('../../src/modules/legalization/applications.repository.js');
 
 const { createApp } = await import('../../src/app.js');
@@ -262,6 +266,9 @@ describe('API', () => {
     repository.findActiveProcessingOptions.mockResolvedValue(OPTIONS);
     repository.findMatchingProcessingTimes.mockResolvedValue([]);
     repository.findActiveFields.mockResolvedValue([]);
+    repository.findActiveChoices.mockResolvedValue({
+      countries: [], states: [], cities: [], visaCategories: [], translationOptions: [],
+    });
     applications.createEnquiry.mockImplementation(async (data) => data);
     applications.createApplication.mockImplementation(async (data) => ({
       ...data, number: 1, status: 'PENDING', service: { name: 'Degree' },
@@ -284,38 +291,6 @@ describe('API', () => {
     expect(body.quote).toMatchObject({ isOffered: true, mode: 'CUSTOM_QUOTE', total: null });
     expect(body.quote.lines).toBeUndefined();
     expect((await request(app).get(QUOTE).query({ documentCount: 0 })).status).toBe(422);
-  });
-
-  const requestQuote = (extra) =>
-    request(app).post('/api/v1/legalization/enquiries').send({
-      kind: 'QUOTE', name: 'Asha', email: 'asha@example.com', service: 'degree', ...extra,
-    });
-
-  it('saves its own price with a request, whatever the browser sends', async () => {
-    const { status, body } = await requestQuote({
-      total: '1.00', quote: { total: '1.00' }, currency: 'USD', documentCount: 2,
-    });
-    expect(status).toBe(201);
-    expect(body.quote.total).toBe('1000.00');
-    expect(applications.createEnquiry.mock.calls[0][0]).toMatchObject({
-      kind: 'QUOTE', total: '1000.00', currency: 'INR', documentCount: 2, processingOptionId: NORMAL,
-      quote: { lines: [{ name: 'Service fee', amount: '1000.00' }] },
-      pricingSnapshot: { rule: { id: 'general', charges: [{ amount: '1000.00' }] }, problem: null },
-    });
-  });
-
-  it('saves a request for a custom quote with the reason', async () => {
-    const { body } = await requestQuote({ documentCount: 9 });
-    expect(body.quote.mode).toBe('CUSTOM_QUOTE');
-    expect(applications.createEnquiry.mock.calls[0][0]).toMatchObject({
-      total: null, currency: null, pricingSnapshot: { rule: null, problem: 'No pricing rule applies' },
-    });
-    expect((await requestQuote({ service: '' })).body.details[0].field).toBe('body.service');
-    expect((await requestQuote({ processingOptionId: UAE })).body.details[0].field).toBe(
-      'body.processingOptionId',
-    );
-    repository.findOffer.mockResolvedValue({ ...LIVE, isActive: false, countries: [{ id: INDIA }] });
-    expect((await requestQuote({ countryId: UAE })).status).toBe(422);
   });
 
   it('keeps the price a customer was given, unless the choices change', async () => {

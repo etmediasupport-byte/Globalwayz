@@ -26,7 +26,7 @@ const dashboard = (path, title, role, load, { signInPage, sections = [], pages =
         ...pages,
         ...sections
           .flatMap(({ items }) => items)
-          .filter(({ pages: ownPages }) => !ownPages)
+          .filter(({ pages: ownPages, isBuilt }) => !ownPages && !isBuilt)
           .map((section) => ({
             path: section.path,
             element: <AdminSectionPage section={section} />,
@@ -41,6 +41,10 @@ const ADMIN_PAGES = [
   {
     path: 'legalization/:page?/:itemId?',
     lazy: page(() => import('../pages/admin/legalization/LegalizationAdminPage.jsx')),
+  },
+  {
+    path: 'navigation',
+    lazy: page(() => import('../pages/admin/navigation/NavigationPage.jsx')),
   },
 ];
 
@@ -66,6 +70,14 @@ export const routes = [
             path,
             lazy: page(() => import('../pages/public/legalization/PlacePage.jsx')),
           })),
+          {
+            path: PATHS.APPLY,
+            lazy: page(() => import('../pages/public/legalization/ApplyPage.jsx')),
+          },
+          {
+            path: PATHS.CONTACT,
+            lazy: page(() => import('../pages/public/ContactPage.jsx')),
+          },
           {
             // Shown inside the page builder, so it looks exactly like the website.
             element: <ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} />,

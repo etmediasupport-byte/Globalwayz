@@ -1,6 +1,9 @@
 import { AppError } from '../../utils/AppError.js';
 import { slugify } from '../../utils/slugify.js';
 import { getPublishedSections } from '../cms/cms.published.js';
+import { isBlock } from './forms.rules.js';
+import { findPublishedForm, stepsFor } from './forms.published.js';
+import { hasFee, isOptionOffered, toFieldOptions } from './legalization.options.js';
 import {
   byCloseness,
   completeOrigin,
@@ -17,15 +20,16 @@ export const PAGE_SIZE = 25;
 export const notFound = () =>
   new AppError(404, 'NOT_FOUND', 'The requested resource was not found');
 
+/** The address is right, but what it is about was taken offline or is not offered. */
+const unavailable = () =>
+  new AppError(404, 'PAGE_UNAVAILABLE', 'This page is not available at the moment');
+
 export const toPage = ({ items, total }, page) => ({
   items,
   total,
   page,
   pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
 });
-
-const translationName = ({ sourceLanguage, targetLanguage }) =>
-  `${sourceLanguage} to ${targetLanguage}`;
 
 // --- Admin ---
 
@@ -101,6 +105,23 @@ async function uniqueSlug(resource, name) {
   return `${base}-${number}`;
 }
 
+/** The items that an item is compared with, such as the options of the same list. */
+const siblingsOf = ({ valueWithin: column }, input) => (column ? { [column]: input[column] } : {});
+
+/** Adds a number when the value is taken, like uniqueSlug. */
+async function uniqueValue(resource, input) {
+  const base = slugify(await resource.labelOf(input)).slice(0, 50) || 'option';
+  const taken = new Set(
+    (await repository.findValuesLike(resource, base, siblingsOf(resource, input))).map((value) =>
+      value.toLowerCase(),
+    ),
+  );
+  if (!taken.has(base)) return base;
+  let number = 2;
+  while (taken.has(`${base}-${number}`)) number += 1;
+  return `${base}-${number}`;
+}
+
 /** What is saved for the values of a form. */
 export async function toData(resource, input, isNew) {
   const complete = resource.hasPlace ? await completeOrigin(input) : input;
@@ -131,7 +152,13 @@ const assertNotFixed = (resource) => {
 export async function createItem(resource, input) {
   assertNotFixed(resource);
   await assertValidParent(resource, null, input.parentId);
+  await resource.validate?.(input, null);
   const data = await toData(resource, input, true);
+  if (resource.labelOf) data.value ??= await uniqueValue(resource, input);
+  if (resource.hasOrder) {
+    data.sortOrder ??=
+      (await repository.findLastPosition(resource, siblingsOf(resource, input))) + 1;
+  }
   if (resource.hasSlug) data.slug ??= await uniqueSlug(resource, input.name);
   return repository.createItem(resource, data);
 }
@@ -139,7 +166,10 @@ export async function createItem(resource, input) {
 export async function updateItem(resource, id, input) {
   const current = await findEditable(resource, id, input);
   await assertValidParent(resource, id, input.parentId);
+  await resource.validate?.(input, id);
   const data = await toData(resource, input, false);
+  if (resource.labelOf) data.value ??= current.value; // Renaming does not change it.
+  if (resource.hasOrder) data.sortOrder ??= current.sortOrder;
   if (resource.hasSlug) data.slug ??= current.slug; // Existing links keep working.
   return repository.updateItem(resource, id, data);
 }
@@ -169,7 +199,11 @@ export async function changeItems(resource, { ids, action }) {
   if (action.endsWith('publish') && !resource.hasPublish) throw notFound();
   return repository.updateItems(
     resource,
-    { id: { in: ids }, archivedAt: null },
+    {
+      id: { in: ids },
+      archivedAt: null,
+      ...(action === 'archive' && resource.protectedBy && { [resource.protectedBy]: null }),
+    },
     BULK_CHANGES[action](),
   );
 }
@@ -181,9 +215,22 @@ export async function getItem(resource, id) {
   return toItem(resource, items[0]);
 }
 
+/** ids: all items of a list that are not archived, in their new order. */
+export async function reorderItems(resource, ids) {
+  if (!resource.hasOrder) throw notFound();
+  await repository.reorderItems(resource, [...new Set(ids)]);
+}
+
+function assertNotProtected({ protectedBy }, item) {
+  if (protectedBy && item[protectedBy]) {
+    throw new AppError(409, 'PROTECTED', 'The website needs this. You can deactivate it instead.');
+  }
+}
+
 /** Archiving also hides the item, and it stays hidden after it is restored. */
 export async function setItemArchived(resource, id, isArchived) {
   assertNotFixed(resource);
+  if (resource.protectedBy) assertNotProtected(resource, await findItem(resource, id));
   return repository.updateItem(resource, id, {
     archivedAt: isArchived ? new Date() : null,
     isActive: false,
@@ -192,8 +239,18 @@ export async function setItemArchived(resource, id, isArchived) {
 
 export async function deleteItem(resource, id) {
   assertNotFixed(resource);
-  const { archivedAt } = await findItem(resource, id);
-  if (!archivedAt) throw new AppError(409, 'NOT_ARCHIVED', 'Archive this before deleting it');
+  const item = await findItem(resource, id);
+  assertNotProtected(resource, item);
+  if (!item.archivedAt) {
+    throw new AppError(409, 'NOT_ARCHIVED', 'Archive this before deleting it');
+  }
+  if (resource.limitOf && (await repository.countLimited(resource, id)) > 0) {
+    throw new AppError(
+      409,
+      'IN_USE',
+      'Some dropdown options are limited to this. Change those options first, or keep it archived.',
+    );
+  }
   await repository.deleteItem(resource, id);
 }
 
@@ -207,22 +264,37 @@ function withPaths(items) {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+const LANGUAGE_LIST = 'TRANSLATION_LANGUAGE';
+const idsOf = (items) => items.map(({ id }) => id);
+
 export async function getReferences() {
-  const { translationOptions, services, categories, ...lists } = await repository.findReferences();
+  const { services, categories, options, ...lists } = await repository.findReferences();
   const named = {
     ...lists,
     services: withPaths(services),
     categories: withPaths(categories),
-    translationOptions: translationOptions.map((option) => ({
+    options: options.map(({ label, optionList, ...option }) => ({
       ...option,
-      name: translationName(option),
+      label,
+      optionListId: optionList.id,
+      name: `${optionList.name}: ${label}`,
     })),
+    languages: options
+      .filter(({ optionList }) => optionList.key === LANGUAGE_LIST)
+      .map(({ id, label, isActive, archivedAt }) => ({ id, name: label, isActive, archivedAt })),
   };
   return Object.fromEntries(
     Object.entries(named).map(([key, items]) => [
       key,
-      items.map(({ archivedAt, ...item }) => ({
+      items.map(({ archivedAt, services: limit, countries, states, ...item }) => ({
         ...item,
+        archivedAt,
+        // Where an option is offered.
+        ...(limit && {
+          serviceIds: idsOf(limit),
+          countryIds: idsOf(countries),
+          stateIds: idsOf(states),
+        }),
         name: archivedAt ? `${item.name} (archived)` : item.name,
       })),
     ]),
@@ -242,18 +314,31 @@ export async function getStatistics() {
   };
 }
 
-const toFormField = ({ optionList, ...field }) => ({
-  ...field,
-  options: optionList?.options ?? [],
-});
+/** isPriced: an answer can cost extra, so the calculator asks it in any case. */
+function toFormField({ optionList, ...field }, choices) {
+  const options = toFieldOptions(optionList, choices);
+  return { ...field, options, isPriced: options.some(hasFee) };
+}
 
 /** Questions for every service come first in any case; a service's own questions are inherited. */
 export async function getFormFields(serviceId, choices) {
   const fields = await repository.findActiveFields(serviceId, choices);
-  if (!serviceId) return fields.map(toFormField);
+  if (!serviceId) return fields.map((field) => toFormField(field));
   const own = new Set(pickClosest(fields.filter((field) => field.serviceId)));
-  return fields.filter((field) => !field.serviceId || own.has(field)).map(toFormField);
+  return (
+    fields
+      .filter((field) => !field.serviceId || own.has(field))
+      .map((field) => toFormField(field, { ...choices, serviceId }))
+      // Nothing can be chosen here, so there is nothing to ask.
+      .filter(({ type, options }) => type !== 'SELECT' || options.length > 0)
+  );
 }
+
+/** The questions that the calculator asks already. The application form asks the rest. */
+export const getCalculatorFields = async (serviceId, choices) =>
+  (await getFormFields(serviceId, choices)).filter(
+    ({ isInCalculator, isPriced }) => isInCalculator || isPriced,
+  );
 
 // --- Public ---
 
@@ -273,8 +358,8 @@ const toMeta = (seo) =>
 
 export async function findPublicService(slug) {
   const service = await repository.findVisibleServiceBySlug(slug);
-  if (!service) throw notFound();
-  return service;
+  if (service) return service;
+  throw (await repository.isWithdrawnService(slug)) ? unavailable() : notFound();
 }
 
 const originName = ({ city, state, originCountry }) =>
@@ -308,7 +393,9 @@ async function findPage(slug, address) {
     Boolean(address.city) === Boolean(city) &&
     (!state || state.countryId === originCountry?.id) &&
     (!city || city.stateId === state?.id);
-  if (!isFound) throw notFound();
+  if (!isFound) {
+    throw (await repository.areKnownPlaces(address)) ? unavailable() : notFound();
+  }
 
   const choices = {
     countryId: country.id,
@@ -316,7 +403,7 @@ async function findPage(slug, address) {
     stateId: state?.id ?? null,
     cityId: city?.id ?? null,
   };
-  if (!offer.hasMappings || !offerOf(offer)(choices)) throw notFound();
+  if (!offer.hasMappings || !offerOf(offer)(choices)) throw unavailable();
   return { service, offer, places, choices };
 }
 
@@ -408,16 +495,104 @@ export async function previewServicePage(target, sections) {
   return toServicePage({ service, offer, places, choices: hasPlaces ? choices : {} }, sections);
 }
 
+const offeredPlaces = (isOffered, { countries, states }) => ({
+  countries: countries.filter(({ id }) => isOffered({ countryId: id })),
+  originCountries: countries.filter(({ id }) => isOffered({ originCountryId: id })),
+  states: states.filter(({ id, countryId }) =>
+    isOffered({ originCountryId: countryId, stateId: id }),
+  ),
+});
+
+/** What customers may know about an option. Those that an option does not have stay empty. */
+const toChoice = ({ id, name, description, extraFee, extraFeePer, currency }) => ({
+  id,
+  name,
+  description,
+  extraFee,
+  extraFeePer,
+  currency,
+});
+
+/** What customers can choose for a service. The options also depend on the places chosen so far. */
+export async function getOffered(serviceId, choices) {
+  const [offer, lists] = await Promise.all([
+    repository.findOffer(serviceId),
+    repository.findActiveChoices(),
+  ]);
+  const isOffered = offerOf(offer);
+  const { countryId, originCountryId, stateId, cityId } = choices;
+  const places = { countryId, originCountryId, stateId, cityId };
+  const optionsOf = (options) =>
+    options.filter((option) => isOptionOffered(option, { ...choices, serviceId })).map(toChoice);
+  return {
+    ...offeredPlaces(isOffered, lists),
+    visaCategories: optionsOf(lists.visaCategories).filter(({ id }) =>
+      isOffered({ ...places, visaCategoryId: id }),
+    ),
+    translationOptions: optionsOf(lists.translationOptions),
+  };
+}
+
+/** What the application form asks, for the list on the service page. */
+async function askedFields(serviceId, choices) {
+  const form = await findPublishedForm({ ...choices, serviceId });
+  if (!form) return getFormFields(serviceId, choices);
+  return stepsFor(form.steps, serviceId).flatMap(({ visibleWhen, fields }) =>
+    fields
+      .filter((field) => !isBlock(field))
+      .map(({ id, type, label, helpText, isRequired, visibleWhen: own }) => ({
+        id,
+        type,
+        label,
+        helpText,
+        isRequired: isRequired && !visibleWhen && !own,
+      })),
+  );
+}
+
+/** The address of a service from a place page. Only one with combinations has a page for the place. */
+const toServiceLink = ({ id, name, icon, type, summary, slug, hasMappings }, destination) => ({
+  id,
+  name,
+  icon,
+  type,
+  summary,
+  slug: destination && hasMappings ? `${slug}/${destination.slug}` : slug,
+});
+
+const MAX_RELATED = 6;
+
+/** Other services of the same category that are offered for the same places. */
+async function relatedServices({ id, categoryId }, places, choices) {
+  const offers = await repository.findVisibleOffers(choices);
+  return offers
+    .filter((offer) => offer.categoryId === categoryId && offer.id !== id && offer.parentId !== id)
+    .filter((offer) => offerOf(offer)(choices))
+    .slice(0, MAX_RELATED)
+    .map((offer) => toServiceLink(offer, places?.country));
+}
+
+/** Those of the page. Without any, the general ones of the main page. */
+async function withGeneral({ faqs, reviews }) {
+  if (faqs.length > 0 && reviews.length > 0) return { faqs, reviews };
+  const general = await repository.findMainContent();
+  return {
+    faqs: faqs.length > 0 ? faqs : general.faqs,
+    reviews: reviews.length > 0 ? reviews : general.reviews,
+  };
+}
+
 /** found: the result of findPage. sections: what to show, or a promise of it. */
 async function toServicePage(found, sections) {
   const { service, offer, places, choices } = found;
-  const [content, pageSections, quote, fields, lists, meta] = await Promise.all([
+  const [content, pageSections, quote, fields, lists, meta, related] = await Promise.all([
     repository.findServiceContent(service.id, choices),
     Promise.resolve(sections).then(withServices),
     calculateQuote(service.id, choices),
-    getFormFields(service.id, choices),
+    askedFields(service.id, choices),
     repository.findActiveChoices(),
     pageMeta(found),
+    relatedServices(service, places, choices),
   ]);
   const { parent, heroImage, ...details } = service;
   const isOffered = offerOf(offer);
@@ -445,34 +620,37 @@ async function toServicePage(found, sections) {
     quote,
     documents: pickClosest(content.documents),
     sections: mergeSections(content.sections),
-    faqs: pickClosest(content.faqs),
-    reviews: pickClosest(content.reviews),
-    fields,
-    countries: lists.countries.filter(({ id }) => isOffered({ countryId: id })),
-    originCountries: lists.countries.filter(({ id }) => isOffered({ originCountryId: id })),
-    states: lists.states.filter(({ id, countryId }) =>
-      isOffered({ originCountryId: countryId, stateId: id }),
-    ),
-    cities: lists.cities.filter(({ id, stateId }) => isOffered({ stateId, cityId: id })),
-    visaCategories: lists.visaCategories.filter(({ id }) => isOffered({ visaCategoryId: id })),
-    translationOptions: lists.translationOptions.map((option) => ({
-      id: option.id,
-      name: translationName(option),
-      pricePerPage: option.pricePerPage,
+    ...(await withGeneral({
+      faqs: pickClosest(content.faqs),
+      reviews: pickClosest(content.reviews),
     })),
+    related,
+    fields,
+    ...offeredPlaces(isOffered, lists),
+    cities: lists.cities.filter(({ id, stateId }) => isOffered({ stateId, cityId: id })),
     meta,
   };
 }
 
 export async function getQuote(slug, choices) {
   const { id } = await findPublicService(slug);
-  return calculateQuote(id, choices);
+  return getEstimate(id, choices);
+}
+
+/** The price for some choices, and everything the calculator offers for them. */
+export async function getEstimate(serviceId, choices) {
+  const [quote, fields, { visaCategories, translationOptions }] = await Promise.all([
+    calculateQuote(serviceId, choices),
+    getCalculatorFields(serviceId, choices),
+    getOffered(serviceId, choices),
+  ]);
+  return { quote, fields, visaCategories, translationOptions };
 }
 
 async function findPublicPlace(kind, slug) {
   const place = await repository.findPlacePage(kind, slug);
-  if (!place) throw notFound();
-  return place;
+  if (place) return place;
+  throw (await repository.isKnownPlace(kind, slug)) ? unavailable() : notFound();
 }
 
 const placeMeta = (kind, { name, description, seoTitle, seoDescription }) => ({
@@ -511,32 +689,40 @@ export async function previewPlacePage(pageKind, names, sections) {
 
 async function toPlacePage(kind, { seoTitle, seoDescription, ...place }, sections) {
   const choices = PLACE_CHOICES[kind](place);
-  const [offers, pageSections] = await Promise.all([
+  const [offers, pageSections, general] = await Promise.all([
     repository.findVisibleOffers(choices),
     Promise.resolve(sections).then(withServices),
+    withGeneral({ faqs: [], reviews: [] }),
   ]);
   return {
     ...place,
+    ...general,
     kind,
     pageSections,
     // What the cost calculator starts with.
     choices,
     services: offers
       .filter((offer) => offerOf(offer)(choices))
-      .map(({ id, name, slug: serviceSlug, icon, type, summary, hasMappings }) => ({
-        id,
-        name,
-        icon,
-        type,
-        summary,
-        // Only a service with combinations has a page for this destination.
-        slug: kind === 'countries' && hasMappings ? `${serviceSlug}/${place.slug}` : serviceSlug,
-      })),
+      .map((offer) => toServiceLink(offer, kind === 'countries' ? place : null)),
     meta: placeMeta(kind, { ...place, seoTitle, seoDescription }),
   };
 }
 
+const APPLY_META = {
+  title: 'Apostille application | Globalwayz',
+  description:
+    'Choose your document and where you will use it, see the price and the time, and apply online.',
+  isIndexed: true,
+};
+const CONTACT_META = {
+  title: 'Contact us | Globalwayz',
+  description: 'Ask us about apostille, attestation and legalization of your documents.',
+  isIndexed: true,
+};
+
 const PAGE_META = [
+  [/^\/apply$/, async () => APPLY_META],
+  [/^\/contact$/, async () => CONTACT_META],
   [/^\/legalization$/, async () => toMeta(await repository.findActiveSeo(MAIN_PAGE_KEY))],
   [
     /^\/legalization\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?(?:\/([a-z0-9-]+))?(?:\/([a-z0-9-]+))?(?:\/([a-z0-9-]+))?$/,
@@ -557,7 +743,10 @@ const PAGE_META = [
   ],
 ];
 
-/** The title and description of a page address, or null to keep the website's defaults. */
+/**
+ * The title and description of a page address. null when there is no such page, and undefined for
+ * addresses that are not kept in the database.
+ */
 export async function getPageMeta(pagePath) {
   const address = pagePath.replace(/\/$/, '');
   for (const [pattern, findMeta] of PAGE_META) {
@@ -570,5 +759,51 @@ export async function getPageMeta(pagePath) {
       throw error;
     }
   }
-  return null;
+  return undefined;
+}
+
+const fits = (row, choices) =>
+  ['countryId', 'originCountryId', 'stateId'].every((key) => !row[key] || row[key] === choices[key]);
+
+/** "france/india/kerala" is also "france/india" and "france", each with the choices it stands for. */
+function pagesOf(row) {
+  const { country, originCountry, state, city } = row;
+  const steps = [
+    [{ country }, { countryId: row.countryId }],
+    originCountry && [{ country, originCountry }, { originCountryId: row.originCountryId }],
+    state && [{ country, originCountry, state }, { stateId: row.stateId }],
+    city && [{ country, originCountry, state, city }, { cityId: row.cityId }],
+  ].filter(Boolean);
+  let choices = {};
+  return steps.map(([places, added]) => {
+    choices = { ...choices, ...added };
+    return { path: placePath(places), choices };
+  });
+}
+
+/** The address of every page that search engines may show. */
+export async function getSitemapPaths() {
+  const { services, countries, states, cities, seo } = await repository.findSitemap();
+  const isIndexed = (serviceId, choices) =>
+    pickClosest(seo.filter((row) => row.serviceId === serviceId && fits(row, choices)))[0]
+      ?.isIndexed ?? true;
+  const servicePaths = services.flatMap((service) => [
+    ...(isIndexed(service.id, {}) ? [`/legalization/${service.slug}`] : []),
+    ...(service.hasMappings ? validMappings(service) : [])
+      .flatMap(pagesOf)
+      .filter(({ choices }) => offerOf(service)(choices) && isIndexed(service.id, choices))
+      .map(({ path }) => `/legalization/${service.slug}/${path}`),
+  ]);
+  return [
+    ...new Set([
+      '/',
+      ...(isIndexed(null, {}) ? ['/legalization'] : []),
+      '/apply',
+      '/contact',
+      ...servicePaths,
+      ...countries.map(({ slug }) => `/destinations/${slug}`),
+      ...states.map(({ slug }) => `/issued-in/${slug}`),
+      ...cities.map(({ slug, state }) => `/issued-in/${state.slug}/${slug}`),
+    ]),
+  ];
 }

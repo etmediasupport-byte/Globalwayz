@@ -75,7 +75,7 @@ export function SectionImages({ images, className = '' }) {
 /** A white box that stays readable on every background. */
 export const LightBox = ({ className = '', ...props }) => (
   <div
-    className={`on-light rounded-xl border border-line bg-white p-5 text-primary sm:p-7 ${className}`}
+    className={`on-light rounded-2xl border border-line bg-white p-5 text-primary sm:p-7 ${className}`}
     {...props}
   />
 );

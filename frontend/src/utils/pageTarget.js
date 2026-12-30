@@ -8,6 +8,13 @@ export const PAGE_KINDS = [
   { id: 'STATE', name: 'State' },
   { id: 'CITY', name: 'City' },
 ];
+/** Shown wherever nobody built a page yet. */
+export const TEMPLATE_KINDS = [
+  { id: 'SERVICE_TEMPLATE', name: 'Standard page of services' },
+  { id: 'PLACE_TEMPLATE', name: 'Standard page of countries, states and cities' },
+];
+export const ALL_KINDS = [...PAGE_KINDS, ...TEMPLATE_KINDS];
+export const isTemplate = ({ kind }) => TEMPLATE_KINDS.some(({ id }) => id === kind);
 
 function toParams(target) {
   const params = new URLSearchParams({ kind: target.kind });

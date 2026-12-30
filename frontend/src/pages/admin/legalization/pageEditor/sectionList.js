@@ -14,6 +14,7 @@ const OPTIONS = {
   hero: { showsCalculator: true },
   'image-text': { imageSide: 'left' },
   related: { serviceIds: [] },
+  cta: { showsApply: true, showsContact: true },
   contact: { showsForm: true },
 };
 
@@ -76,7 +77,10 @@ export const nameOf = (section) => section.title.trim() || sectionType(section.t
 /** Whether customers cannot see it because nothing is filled in. Records may still fill the others. */
 export function isEmpty(section) {
   const { type, subtitle, description, images, buttons, items = [], serviceIds = [] } = section;
-  if (type === 'hero' || section.showsRecords || section.showsForm) return false;
+  if (type === 'hero' || sectionType(type).isShared) return false;
+  if (['showsRecords', 'showsForm', 'showsApply', 'showsContact'].some((key) => section[key])) {
+    return false;
+  }
   return (
     !subtitle.trim() &&
     !description.trim() &&
@@ -95,6 +99,8 @@ export function linkSuggestions(sections) {
   });
   return [
     ...anchors.filter(Boolean),
+    { href: '/apply', name: 'Apostille application' },
+    { href: '/contact', name: 'Contact us' },
     { href: '/register', name: 'Create an account' },
     { href: '/legalization', name: 'All services' },
   ];

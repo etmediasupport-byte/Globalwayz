@@ -5,6 +5,7 @@ export const PERMISSIONS = Object.freeze({
   LEGALIZATION_MANAGE: 'legalization.manage',
   // Customers' personal details, so kept apart from the catalogue.
   LEGALIZATION_APPLICATIONS: 'legalization.applications',
+  NAVIGATION_MANAGE: 'navigation.manage',
 });
 
 const ROLE_PERMISSIONS = Object.freeze({

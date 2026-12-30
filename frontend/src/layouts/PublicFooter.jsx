@@ -1,18 +1,18 @@
-import { Link } from 'react-router-dom';
 import logo from '../assets/images/logo.webp';
 import { PATHS } from '../constants/paths.js';
-import { usePublicNav } from '../hooks/usePublicNav.js';
+import { useSiteMenu } from '../hooks/useSiteMenu.js';
+import { MenuLink } from './siteMenu/MenuLink.jsx';
 
 const ACCOUNT_LINKS = [
-  { label: 'Log in', to: PATHS.LOGIN },
-  { label: 'Register', to: PATHS.REGISTER },
+  { id: 'login', label: 'Log in', to: PATHS.LOGIN },
+  { id: 'register', label: 'Register', to: PATHS.REGISTER },
 ];
 
 export function PublicFooter() {
-  const nav = usePublicNav();
+  const { footer } = useSiteMenu();
   return (
     <footer className="border-t border-line">
-      <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 py-14 md:grid-cols-[auto_1fr] md:gap-20">
+      <div className="mx-auto grid max-w-7xl items-center gap-10 px-5 py-14 md:grid-cols-[auto_1fr] md:gap-20">
         <img
           src={logo}
           alt="Globalwayz: your gateway to global solutions"
@@ -23,10 +23,14 @@ export function PublicFooter() {
         />
         <div>
           <nav aria-label="Footer" className="flex flex-wrap gap-x-7 gap-y-3">
-            {[...nav, ...ACCOUNT_LINKS].map(({ label, to }) => (
-              <Link key={to} to={to} className="font-medium hover:text-primary hover:underline">
-                {label}
-              </Link>
+            {[...footer, ...ACCOUNT_LINKS].map((item) => (
+              <MenuLink
+                key={item.id}
+                item={item}
+                className="font-medium hover:text-primary hover:underline"
+              >
+                {item.label}
+              </MenuLink>
             ))}
           </nav>
           <p className="mt-6 max-w-2xl text-sm leading-relaxed text-muted">

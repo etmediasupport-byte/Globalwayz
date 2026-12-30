@@ -2,27 +2,30 @@ import { Link } from 'react-router-dom';
 import { PATHS } from '../../constants/paths.js';
 import { serviceTypeName } from '../../constants/serviceTypes.js';
 import { imageUrl } from '../../utils/images.js';
+import { LINK_CARD } from '../sections/cardStyles.js';
 import { ServiceIcon } from './ServiceIcon.jsx';
 
 const serviceUrl = ({ slug }) => `${PATHS.LEGALIZATION}/${slug}`;
 
-/** Compact links. Nested services are listed under their parent. */
+/** Cards with an icon. Nested services are listed under their parent. */
 export function ServiceList({ services }) {
   return (
-    <ul className="grid gap-x-10 sm:grid-cols-2 lg:grid-cols-3">
+    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {services.map((service) => (
-        <li key={service.id} className="border-t border-line py-4">
-          <Link to={serviceUrl(service)} className="group flex items-start gap-4">
-            <ServiceIcon name={service.icon} className="mt-0.5 size-6 text-secondary" />
-            <span>
-              <span className="block text-lg font-semibold group-hover:underline">
+        <li key={service.id} className="flex flex-col">
+          <Link to={serviceUrl(service)} className={`${LINK_CARD} group flex flex-1 items-center gap-4 p-4`}>
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-mist text-secondary">
+              <ServiceIcon name={service.icon} />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-lg leading-snug font-semibold break-words group-hover:underline">
                 {service.name}
               </span>
               <span className="text-muted">{serviceTypeName(service.type)}</span>
             </span>
           </Link>
           {service.children?.length > 0 && (
-            <ul className="mt-2 ml-10 space-y-1">
+            <ul className="mt-2 ml-9 space-y-1 border-l-2 border-line pl-4">
               {service.children.map((child) => (
                 <li key={child.id}>
                   <Link

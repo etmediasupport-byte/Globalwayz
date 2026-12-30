@@ -18,12 +18,16 @@ export async function getLegalizationService(slug, address, { signal } = {}) {
   return data.service;
 }
 
-export async function getLegalizationQuote(slug, choices, { signal } = {}) {
+/**
+ * Resolves to { quote, fields, visaCategories, translationOptions }: the price and speeds, what else
+ * the calculator asks, and the options for these places.
+ */
+export async function getLegalizationEstimate(slug, choices, { signal } = {}) {
   const { data } = await apiClient.get(
     `/legalization/services/${encodeURIComponent(slug)}/quote`,
     { params: choices, signal },
   );
-  return data.quote;
+  return data;
 }
 
 /** kind: countries, states or cities */
@@ -35,10 +39,30 @@ export async function getLegalizationPlace(kind, slug, { signal } = {}) {
   return data.place;
 }
 
-/** Resolves to the saved quote when values.kind is QUOTE. */
 export async function sendEnquiry(values) {
-  const { data } = await apiClient.post('/legalization/enquiries', values);
-  return data.quote;
+  await apiClient.post('/legalization/enquiries', values);
+}
+
+/*
+ * Quotes. The token is a secret that opens the saved quote. It is only sent in request bodies,
+ * because addresses end up in logs.
+ */
+
+/** Saves a quote and resolves to { quote, reference, token, expiresAt }. */
+export async function createQuote(values) {
+  const { data } = await apiClient.post('/legalization/quotes', values);
+  return data;
+}
+
+export async function openQuote(token, { signal } = {}) {
+  const { data } = await apiClient.post('/legalization/quotes/open', { token }, { signal });
+  return data;
+}
+
+/** Resolves to the reference of the new application. */
+export async function applyForQuote(values) {
+  const { data } = await apiClient.post('/legalization/quotes/apply', values);
+  return data.reference;
 }
 
 // --- Admin: resource is a key of LEGALIZATION_RESOURCES, or "applications" or "enquiries" ---
@@ -72,6 +96,11 @@ export async function setItemPublished(resource, id, isPublished) {
 export async function changeItems(resource, ids, action) {
   const { data } = await apiClient.post(`${ADMIN}/${resource}/bulk`, { ids, action });
   return data.count;
+}
+
+/** ids: all items of a list, in their new order. */
+export async function reorderItems(resource, ids) {
+  await apiClient.post(`${ADMIN}/${resource}/reorder`, { ids });
 }
 
 /** Resolves to the name to save with the record. */
@@ -127,12 +156,13 @@ export const getStatistics = getAdmin('statistics', 'statistics');
 export const getFormFields = getAdmin('form-fields', 'fields');
 export const getEmailStatus = getAdmin('email-status', 'isConfigured');
 
-export async function getAdminQuote(serviceId, choices, { signal } = {}) {
+/** The same as getLegalizationEstimate, also for services that are not published yet. */
+export async function getAdminEstimate(serviceId, choices, { signal } = {}) {
   const { data } = await apiClient.get(`${ADMIN}/quote`, {
     params: { serviceId, ...choices },
     signal,
   });
-  return data.quote;
+  return data;
 }
 
 /** What customers pay now (live), and what they would pay if the drafts were published. */

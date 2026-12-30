@@ -1,15 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, configure, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROLES } from '../constants/roles.js';
 import { getAdminOverview } from '../services/analyticsService.js';
+import { getSiteMenu } from '../services/navigationService.js';
 import * as legalizationService from '../services/legalizationService.js';
 import { AuthContext } from '../context/authContext.js';
 import { routes } from './routes.jsx';
 
 vi.mock('../services/analyticsService.js', () => ({ getAdminOverview: vi.fn() }));
 vi.mock('../services/legalizationService.js');
+vi.mock('../services/navigationService.js');
 
 const EMPTY_OVERVIEW = {
   accounts: { SUPER_ADMIN: 1, STAFF: 0, TRAVEL_PARTNER: 0, CUSTOMER: 0 },
@@ -43,7 +45,6 @@ const DEGREE = {
   categoryId: 'c1',
   parentId: null,
   isFeatured: true,
-  showInNav: true,
 };
 
 const section = (type, extra) => ({
@@ -61,11 +62,13 @@ const section = (type, extra) => ({
   showsRecords: true,
   showsCalculator: true,
   showsForm: true,
+  showsApply: true,
+  showsContact: true,
   ...extra,
 });
 const STANDARD = [
-  'hero', 'overview', 'related', 'eligibility', 'documents', 'steps', 'timeline', 'faqs', 'reviews',
-  'contact',
+  'hero', 'overview', 'documents', 'eligibility', 'steps', 'timeline', 'faqs', 'reviews', 'related',
+  'cta', 'contact',
 ].map((type) => section(type));
 
 const SERVICE_PAGE = {
@@ -109,10 +112,15 @@ const DASHBOARDS = [
 ];
 
 beforeEach(() => {
+  getSiteMenu.mockResolvedValue([]);
   getAdminOverview.mockResolvedValue(EMPTY_OVERVIEW);
   legalizationService.getLegalizationOverview.mockResolvedValue({
     services: [],
     ...NO_CONTENT,
+  });
+  legalizationService.getLegalizationEstimate.mockResolvedValue({
+    quote: { isOffered: true, processingOptions: [], total: null },
+    fields: [],
   });
   legalizationService.getStatistics.mockResolvedValue({ totalServices: 0, pendingApplications: 7 });
 });
@@ -123,6 +131,7 @@ describe('routes', () => {
     ['/login', 'Login'],
     ['/register', 'Registration'],
     ['/unauthorized', 'Access denied'],
+    ['/contact', 'Contact us'],
     ['/does-not-exist', 'Page not found'],
   ])('%s renders "%s"', async (path, title) => {
     renderAt(path);
@@ -196,7 +205,7 @@ describe('routes', () => {
   it('links to legalization only when a service is shown', async () => {
     renderAt('/');
     expect(await screen.findByText('Hotel bookings')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Apostille' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Document services' })).toBeNull();
     cleanup();
 
     legalizationService.getLegalizationOverview.mockResolvedValue({
@@ -209,72 +218,23 @@ describe('routes', () => {
     expect(await heading('Edited title')).toBeTruthy();
     expect(await heading('Educational')).toBeTruthy();
     expect(screen.getByRole('link', { name: /^Degree Certificate.*Apostille/ })).toBeTruthy();
-
-    const menu = screen.getByRole('button', { name: 'Apostille' });
-    fireEvent.click(menu);
-    expect(screen.getAllByRole('link', { name: 'Transcript' })).toHaveLength(2);
-    fireEvent.keyDown(menu, { key: 'Escape' });
-    expect(screen.getAllByRole('link', { name: 'Transcript' })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Transcript' })).toBeTruthy();
     cleanup();
 
     renderAt('/');
     expect(await heading('Document services')).toBeTruthy();
   });
 
-  it('shows the price for the chosen document', async () => {
+  it('shows the managed content of a service and sends questions', async () => {
     legalizationService.getLegalizationService.mockResolvedValue({
       ...SERVICE_PAGE,
-      children: [{ ...DEGREE, id: 's2', slug: 'transcript', name: 'Transcript' }],
-      states: [{ id: 'k1', name: 'Kerala' }],
       reviews: [{ id: 'r', customerName: 'Asha', rating: 4, text: 'Helpful' }],
       fields: [{ id: 'f1', label: 'Passport copy', helpText: null, isRequired: true }],
     });
-    legalizationService.getLegalizationQuote.mockImplementation(async (slug, { stateId }) => ({
-      isOffered: true,
-      processingOptionId: 't1',
-      processingOptions: [{ id: 't1', name: 'Standard', daysMin: 3, daysMax: 5, total: null }],
-      ...(stateId === 'k1'
-        ? {
-            currency: 'INR',
-            lines: [
-              { name: 'Service fee', per: 'DOCUMENT', quantity: 2, amount: '1500.00' },
-              { name: 'Courier', per: 'APPLICATION', quantity: 1, amount: '0.00' },
-            ],
-            subtotal: '1500.00',
-            discounts: [{ name: 'Welcome', amount: '100.00' }],
-            taxes: [{ name: 'GST', rate: '18', amount: '150.50' }],
-            total: '1550.50',
-          }
-        : { total: null }),
-    }));
-    legalizationService.sendEnquiry.mockResolvedValue({ total: '1600.00', currency: 'INR' });
     renderAt('/legalization/degree-certificate');
-    expect(await screen.findByRole('button', { name: 'Request Custom Quote' })).toBeTruthy();
-    expect(screen.queryByText('₹0')).toBeNull();
-    expect(screen.getByText('Passport copy')).toBeTruthy();
-
-    fireEvent.change(screen.getByLabelText('State that issued it'), { target: { value: 'k1' } });
-    expect(await screen.findByText('₹1,550.50')).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Standard, 3 to 5 days' })).toBeTruthy();
-    expect(screen.getByText('Service fee for 2 documents')).toBeTruthy();
-    expect(screen.getByText('−₹100')).toBeTruthy();
-    expect(screen.getByText('GST (18%)')).toBeTruthy();
-    expect(screen.queryByText('Courier')).toBeNull();
+    expect(await screen.findByText('Passport copy')).toBeTruthy();
     expect(screen.getByLabelText('4 out of 5')).toBeTruthy();
-
-    // Only the choices are sent. The price that is shown afterwards comes from the server.
-    fireEvent.click(screen.getByRole('button', { name: 'Continue with this price' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText(/We saved your price of ₹1,600/)).toBeTruthy();
-    const [sent] = legalizationService.sendEnquiry.mock.lastCall;
-    expect(sent).toMatchObject({
-      kind: 'QUOTE',
-      service: 'degree-certificate',
-      stateId: 'k1',
-      processingOptionId: 't1',
-      documentCount: '1',
-    });
-    expect(sent).not.toHaveProperty('total');
+    expect(heading('Get Instant Quote and Timeline')).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ravi' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send question' }));
@@ -282,6 +242,20 @@ describe('routes', () => {
     expect(legalizationService.sendEnquiry).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Ravi', service: 'degree-certificate', website: '' }),
     );
+  });
+
+  it('starts an application with a quote once there are services', async () => {
+    renderAt('/apply');
+    expect(await screen.findByText(/You cannot apply online yet/)).toBeTruthy();
+    cleanup();
+
+    legalizationService.getLegalizationOverview.mockResolvedValue({
+      ...NO_CONTENT,
+      services: [DEGREE, { ...DEGREE, id: 's2', slug: 'transcript', name: 'Transcript' }],
+    });
+    renderAt('/apply');
+    const service = await screen.findByLabelText('Service');
+    expect([...service.options].map(({ text }) => text)).toContain('Transcript');
   });
 
   it('opens the page of a combination with its places filled in', async () => {
@@ -300,11 +274,6 @@ describe('routes', () => {
       countries: [uae],
       originCountries: [{ id: 'i', name: 'India' }],
       states: [{ id: 'k', name: 'Kerala', countryId: 'i' }],
-    });
-    legalizationService.getLegalizationQuote.mockResolvedValue({
-      isOffered: true,
-      processingOptions: [],
-      total: null,
     });
     renderAt('/legalization/degree-certificate/uae/india/kerala');
     expect(await heading('Degree for the UAE')).toBeTruthy();
@@ -335,6 +304,9 @@ describe('routes', () => {
       slug,
       isoCode: 'AE',
       country: { name: 'India' },
+      state: { name: 'Kerala', slug: 'kerala' },
+      faqs: [],
+      reviews: [],
       services: [DEGREE],
       meta: { title: 'T' },
       kind,
@@ -349,6 +321,32 @@ describe('routes', () => {
       expect.anything(),
     );
     expect(screen.getByRole('link', { name: /Degree Certificate/ })).toBeTruthy();
+    const trail = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+    expect(trail.getByText('The place').getAttribute('aria-current')).toBe('page');
+    expect(trail.queryAllByRole('link', { name: 'Kerala' })).toHaveLength(kind === 'cities' ? 1 : 0);
+  });
+
+  it.each([
+    ['/legalization/degree', { status: 404, code: 'NOT_FOUND' }, 'Page not found'],
+    ['/legalization/degree', { status: 404, code: 'PAGE_UNAVAILABLE' }, 'Not available at the moment'],
+    ['/legalization/degree', { status: 403 }, 'This page could not be loaded'],
+    ['/destinations/uae', { status: 404, code: 'PAGE_UNAVAILABLE' }, 'Not available at the moment'],
+  ])('%s explains the answer %j', async (path, answer, title) => {
+    const error = Object.assign(new Error('No'), answer);
+    legalizationService.getLegalizationService.mockRejectedValue(error);
+    legalizationService.getLegalizationPlace.mockRejectedValue(error);
+    renderAt(path);
+    expect(await screen.findByRole('status', { name: 'Loading the page' })).toBeTruthy();
+    expect(await screen.findByText(title)).toBeTruthy();
+  });
+
+  it('offers the service for other places when a combination is not available', async () => {
+    legalizationService.getLegalizationService.mockRejectedValue(
+      Object.assign(new Error('No'), { status: 404, code: 'PAGE_UNAVAILABLE' }),
+    );
+    renderAt('/legalization/degree/uae');
+    const link = await screen.findByRole('link', { name: 'See this service for other places' });
+    expect(link.getAttribute('href')).toBe('/legalization/degree');
   });
 
   it('opens Apostille Management from the menu', async () => {

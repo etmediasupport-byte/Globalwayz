@@ -17,6 +17,7 @@ import {
   chargeText,
   datesText,
   discountText,
+  feeText,
   priceSummary,
   quantityText,
   scopeText,
@@ -47,6 +48,7 @@ const EVENTS = [
   { id: 'ENQUIRY_CUSTOMER', name: 'New enquiry, to the customer' },
   { id: 'APPLICATION_CREATED', name: 'Application created, to the customer' },
   { id: 'APPLICATION_UPDATED', name: 'Application updated, to the customer' },
+  { id: 'APPLICATION_TEAM', name: 'Application sent on the website, to your team' },
 ];
 const RATINGS = [5, 4, 3, 2, 1].map((rating) => ({ id: rating, name: `${rating} out of 5` }));
 
@@ -59,7 +61,26 @@ const ORDER = {
   inputMode: 'numeric',
   hint: 'Lower numbers come first. Equal numbers are sorted by name.',
 };
+// For lists with hasOrder.
+const POSITION = {
+  ...ORDER,
+  initial: '',
+  optional: true,
+  onCopy: 'clear',
+  hint: 'Lower numbers come first. Leave empty to add it last. You can also use “Change order” above the list.',
+};
 const ACTIVE = { name: 'isActive', label: 'Active', kind: 'checkbox', initial: true };
+/** How a record appears in the website menus. Also in Navigation Management. */
+const inMenus = (hint) => [
+  { name: 'showInNav', label: 'Show in the website menus', kind: 'checkbox', initial: true, hint },
+  {
+    name: 'navLabel',
+    label: 'Menu label',
+    optional: true,
+    hint: 'A shorter text for the menus. Without it, the name is used.',
+    onCopy: 'clear',
+  },
+];
 const PUBLISHED = {
   name: 'isActive',
   label: 'Publish on the website',
@@ -129,6 +150,81 @@ const CURRENCY = {
   kind: 'select',
   options: CURRENCIES,
   initial: 'INR',
+};
+const FEE_FIELDS = [
+  {
+    name: 'extraFee',
+    label: 'Extra charge',
+    inputMode: 'decimal',
+    initial: '0',
+    hint: 'Added to the price when a customer chooses this. Leave 0 for no charge.',
+  },
+  {
+    name: 'extraFeePer',
+    label: 'Charged',
+    kind: 'select',
+    options: CHARGE_PER,
+    initial: 'APPLICATION',
+  },
+  CURRENCY,
+];
+const FEE_COLUMN = { label: 'Extra charge', render: (row) => feeText(row) || 'None' };
+const VALUE = {
+  name: 'value',
+  label: 'Internal value',
+  optional: true,
+  onCopy: 'clear',
+  hint: 'Saved with each application, for reports and other systems. Customers do not see it. Leave empty to create it from the name.',
+};
+const DESCRIPTION = {
+  name: 'description',
+  label: 'Description',
+  kind: 'textarea',
+  optional: true,
+  hint: 'Shown to customers when they choose this option.',
+};
+const limit = (name, label, options, noneLabel, hint) => ({
+  name,
+  label,
+  kind: 'checklist',
+  options,
+  noneLabel,
+  hint,
+  filterOption: (option, values) => option.isActive !== false || values[name].includes(option.id),
+});
+/** Where an option is offered. */
+const LIMIT_FIELDS = [
+  { name: 'limitsHeading', label: 'Where this is offered', kind: 'heading' },
+  limit('serviceIds', 'Services', 'services', 'all services'),
+  limit(
+    'countryIds',
+    'Destination countries',
+    'countries',
+    'all countries',
+    'When you tick some, customers see this only after they chose one of them.',
+  ),
+  limit('stateIds', 'Issuing states', 'states', 'all states'),
+];
+const DISPLAY = [{ name: 'displayHeading', label: 'Display', kind: 'heading' }, POSITION, ACTIVE];
+const idsOf = (items) => items.map(({ id }) => id);
+const withLimits = ({ services, countries, states, ...row }) => ({
+  ...row,
+  serviceIds: idsOf(services),
+  countryIds: idsOf(countries),
+  stateIds: idsOf(states),
+});
+const shortList = (items, plural) =>
+  items.length > 2 ? `${items.length} ${plural}` : items.map(({ name }) => name).join(', ');
+const LIMIT_COLUMN = {
+  label: 'Offered for',
+  render: ({ services, countries, states }) =>
+    [
+      shortList(services, 'services'),
+      shortList(countries, 'countries'),
+      shortList(states, 'states'),
+    ]
+      .filter(Boolean)
+      .join('; ') || 'Everything',
 };
 const isFixedPrice = ({ mode }) => mode === 'FIXED';
 const DECIMAL = { inputMode: 'decimal' };
@@ -210,6 +306,19 @@ const placeDetails = (kind) => [
   ORDER,
   ACTIVE,
 ];
+const language = (name, label) => ({
+  name,
+  label,
+  kind: 'select',
+  options: 'languages',
+  filterOption: (option, values) => isUsable(option, values[name]),
+});
+/** For content that also fills pages without any of their own. */
+const SHARED_PAGE = {
+  ...service(MAIN_PAGE),
+  label: 'Page',
+  hint: `Those of the ${MAIN_PAGE.toLowerCase()} are also shown for places and for services that have none.`,
+};
 const sectionFields = (types) => [
   { ...service(MAIN_PAGE), label: 'Page' },
   ...PLACE_FIELDS,
@@ -228,6 +337,8 @@ const sectionFields = (types) => [
  * hasContentPage: items open the content of their combination, CombinationEditor.jsx.
  * pageTarget: what the page editor opens for an item (utils/pageTarget.js).
  * isContent: the item is published or a draft, instead of active or inactive.
+ * hasOrder:  a dialog puts all items of the list in order.
+ * canRemove(row): whether an item can be archived. By default all can.
  * isFixed:   items can be edited but not added, duplicated or archived.
  */
 export const LEGALIZATION_RESOURCES = Object.freeze({
@@ -327,7 +438,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
 
       { name: 'displayHeading', label: 'Display', kind: 'heading' },
       ORDER,
-      { name: 'showInNav', label: 'Show in the website menu', kind: 'checkbox' },
+      ...inMenus('Appears there as soon as the service is published.'),
       {
         name: 'isFeatured',
         label: 'Featured service',
@@ -373,7 +484,9 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
         filterOption: (option, { id }) => option.id !== id,
       },
       { name: 'description', label: 'Description', kind: 'textarea', optional: true },
+      { name: 'icon', label: 'Icon', kind: 'icon' },
       ORDER,
+      ...inMenus('When this is off, its subcategories are not in the menus either.'),
       ACTIVE,
     ],
   },
@@ -553,6 +666,8 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
   fields: {
     label: 'Application fields',
     singular: 'field',
+    intro:
+      'Questions of the quote calculator, and of the application form of services that have no form of their own under “Forms”.',
     filter: { label: 'Service', options: 'services' },
     extraFilters: PLACE_FILTERS,
     columns: [
@@ -565,6 +680,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
           nameIn(FIELD_TYPES, row.type) + (row.optionList ? `: ${row.optionList.name}` : ''),
       },
       { label: 'Required', render: (row) => (row.isRequired ? 'Yes' : 'No') },
+      { label: 'In calculator', render: (row) => (row.isInCalculator ? 'Yes' : 'No') },
     ],
     fields: [
       service(ALL_SERVICES),
@@ -573,43 +689,91 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
       { name: 'type', label: 'Type', kind: 'select', options: FIELD_TYPES },
       {
         name: 'optionListId',
-        label: 'Dropdown list',
+        label: 'Option group',
         kind: 'select',
         options: 'optionLists',
-        hint: 'Create lists under “Dropdown lists”.',
+        filterOption: ({ id, archivedAt }, { optionListId }) => !archivedAt || id === optionListId,
+        hint: 'Add groups and their options under “Dropdowns and Master Data”.',
         showIf: ({ type }) => type === 'SELECT',
       },
       { name: 'helpText', label: 'Help text', optional: true },
       { name: 'isRequired', label: 'The customer must answer this', kind: 'checkbox' },
+      {
+        name: 'isInCalculator',
+        label: 'Also ask this in the quote calculator',
+        kind: 'checkbox',
+        hint: 'The answer is filled in on the application form.',
+        showIf: ({ type }) => type !== 'FILE',
+      },
       ORDER,
       ACTIVE,
     ],
     nameOf: (row) => row.label,
   },
   'option-lists': {
-    label: 'Dropdown lists',
-    singular: 'dropdown list',
+    label: 'Groups',
+    singular: 'group',
+    hasOrder: true,
+    canRemove: ({ key }) => !key,
+    intro:
+      'Each group fills a dropdown. Add its options under “Options”, then use it in a dropdown field of the Application Form Builder. The website needs the standard groups, so they can be renamed or deactivated but not archived. An inactive group is not asked.',
     columns: [
       { label: 'Name', render: (row) => row.name },
+      { label: 'Description', render: (row) => row.description },
+      { label: 'Kind', render: (row) => (row.key ? 'Standard' : 'Your own') },
       { label: 'Options', render: (row) => row._count.options },
     ],
-    fields: [NAME, ACTIVE],
-  },
-  options: {
-    label: 'Dropdown options',
-    singular: 'option',
-    filter: { label: 'List', options: 'optionLists' },
-    columns: [
-      { label: 'Option', render: (row) => row.label },
-      { label: 'List', render: (row) => row.optionList.name },
-      { label: 'Position', render: (row) => row.sortOrder },
-    ],
     fields: [
-      { name: 'optionListId', label: 'Dropdown list', kind: 'select', options: 'optionLists' },
-      { name: 'label', label: 'Option', onCopy: 'rename' },
-      ORDER,
+      NAME,
+      {
+        name: 'description',
+        label: 'Description',
+        kind: 'textarea',
+        optional: true,
+        hint: 'Only you see this.',
+      },
+      POSITION,
       ACTIVE,
     ],
+  },
+  options: {
+    label: 'Options',
+    singular: 'option',
+    hasOrder: true,
+    filter: { label: 'Group', options: 'optionLists' },
+    columns: [
+      { label: 'Option', render: (row) => row.label },
+      { label: 'Group', render: (row) => row.optionList.name, isParent: true },
+      { label: 'Internal value', render: (row) => row.value },
+      LIMIT_COLUMN,
+      {
+        label: 'Depends on',
+        render: (row) => row.dependsOn.map(({ label }) => label).join(', ') || 'Nothing',
+      },
+      FEE_COLUMN,
+    ],
+    fields: [
+      { name: 'optionListId', label: 'Group', kind: 'select', options: 'optionLists' },
+      { name: 'label', label: 'Option', onCopy: 'rename' },
+      VALUE,
+      DESCRIPTION,
+      ...LIMIT_FIELDS,
+      {
+        name: 'dependsOnIds',
+        label: 'Depends on',
+        kind: 'checklist',
+        options: 'options',
+        noneLabel: 'any other answers',
+        filterOption: (option, { optionListId, dependsOnIds }) =>
+          option.optionListId !== optionListId &&
+          (option.isActive || dependsOnIds.includes(option.id)),
+        hint: 'When you tick some, customers see this only after they chose one of them in another dropdown.',
+      },
+      { name: 'feeHeading', label: 'Extra charge', kind: 'heading' },
+      ...FEE_FIELDS,
+      ...DISPLAY,
+    ],
+    toValues: (row) => ({ ...withLimits(row), dependsOnIds: idsOf(row.dependsOn) }),
     nameOf: (row) => row.label,
   },
   countries: {
@@ -656,6 +820,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
         hint: 'What this country asks for. Shown on its page and on every service page for it.',
       },
       ...placeDetails('Country'),
+      ...inMenus('As a destination.'),
     ],
   },
   states: {
@@ -672,6 +837,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
       NAME,
       SLUG,
       ...placeDetails('State'),
+      ...inMenus('As the state that issued the document.'),
     ],
   },
   cities: {
@@ -751,61 +917,43 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     pathOf: (row) => `${row.service.slug}/${combinationPath(row)}`,
   },
   'processing-options': {
-    label: 'Processing options',
-    singular: 'processing option',
+    label: 'Processing types',
+    singular: 'processing type',
+    hasOrder: true,
     intro:
       'The speeds customers can choose from, such as Normal, Express, Urgent and Super Express. Each has a standard time and extra charge. Change them for one service or place under “Changes by service”.',
     columns: [
       { label: 'Name', render: (row) => row.name },
       { label: 'Time', render: (row) => formatDays(row.daysMin, row.daysMax) },
+      FEE_COLUMN,
       {
-        label: 'Extra charge',
+        label: 'Offered for',
         render: (row) =>
-          Number(row.extraFee)
-            ? `${formatMoney(row.extraFee, row.currency)} ${row.extraFeePer === 'DOCUMENT' ? 'per document' : 'per application'}`
-            : 'None',
-      },
-      {
-        label: 'Offered',
-        render: (row) => (row.isForAllServices ? 'All services' : 'Chosen services'),
+          row.isForAllServices ? LIMIT_COLUMN.render(row) : 'Only where added under “Changes by service”',
       },
     ],
     fields: [
       { ...NAME, hint: 'For example Normal, Express, Urgent or Super Express.' },
-      {
-        name: 'description',
-        label: 'Description',
-        kind: 'textarea',
-        optional: true,
-        hint: 'Shown to customers when they choose this option.',
-      },
+      VALUE,
+      DESCRIPTION,
       { name: 'daysMin', label: 'Fastest, in days', inputMode: 'numeric' },
       { name: 'daysMax', label: 'Slowest, in days', inputMode: 'numeric' },
       {
-        name: 'extraFee',
-        label: 'Extra charge',
-        inputMode: 'decimal',
-        initial: '0',
+        ...FEE_FIELDS[0],
         hint: 'Added to the price, unless the pricing rule has its own processing fee.',
       },
-      {
-        name: 'extraFeePer',
-        label: 'Charged',
-        kind: 'select',
-        options: CHARGE_PER,
-        initial: 'APPLICATION',
-      },
-      CURRENCY,
+      ...FEE_FIELDS.slice(1),
+      ...LIMIT_FIELDS,
       {
         name: 'isForAllServices',
-        label: 'Offer this for every service',
+        label: 'Offer this without adding it to each service',
         kind: 'checkbox',
         initial: true,
         hint: 'When this is off, only services that add it under “Changes by service” offer it.',
       },
-      ORDER,
-      ACTIVE,
+      ...DISPLAY,
     ],
+    toValues: withLimits,
   },
   'processing-times': {
     label: 'Changes by service',
@@ -868,29 +1016,42 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
   'visa-categories': {
     label: 'Visa categories',
     singular: 'visa category',
+    hasOrder: true,
     intro: 'Why the customer is travelling, for example work, study or family.',
     columns: [
       { label: 'Name', render: (row) => row.name },
-      { label: 'Description', render: (row) => row.description },
+      { label: 'Internal value', render: (row) => row.value },
+      LIMIT_COLUMN,
+      FEE_COLUMN,
     ],
     fields: [
       NAME,
-      { name: 'description', label: 'Description', kind: 'textarea', optional: true },
-      ORDER,
-      ACTIVE,
+      VALUE,
+      DESCRIPTION,
+      ...LIMIT_FIELDS,
+      { name: 'feeHeading', label: 'Extra charge', kind: 'heading' },
+      ...FEE_FIELDS,
+      ...DISPLAY,
     ],
+    toValues: withLimits,
   },
   translations: {
     label: 'Translation options',
     singular: 'translation option',
+    hasOrder: true,
+    intro:
+      'The translations customers can order. Add languages to the group of translation languages first.',
     columns: [
-      { label: 'From', render: (row) => row.sourceLanguage },
-      { label: 'To', render: (row) => row.targetLanguage },
+      { label: 'From', render: (row) => row.sourceLanguage.label },
+      { label: 'To', render: (row) => row.targetLanguage.label },
+      LIMIT_COLUMN,
       { label: 'Price per page', render: (row) => formatMoney(row.pricePerPage, row.currency) },
     ],
     fields: [
-      { name: 'sourceLanguage', label: 'From language' },
-      { name: 'targetLanguage', label: 'To language', onCopy: 'clear' },
+      language('sourceLanguageId', 'From language'),
+      { ...language('targetLanguageId', 'To language'), onCopy: 'clear' },
+      VALUE,
+      DESCRIPTION,
       {
         name: 'pricePerPage',
         label: 'Price per page',
@@ -898,10 +1059,11 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
         hint: 'Used unless the pricing rule has its own translation fee.',
       },
       CURRENCY,
-      ORDER,
-      ACTIVE,
+      ...LIMIT_FIELDS,
+      ...DISPLAY,
     ],
-    nameOf: (row) => `${row.sourceLanguage} to ${row.targetLanguage}`,
+    toValues: withLimits,
+    nameOf: (row) => `${row.sourceLanguage.label} to ${row.targetLanguage.label}`,
   },
   faqs: {
     label: 'FAQs',
@@ -916,7 +1078,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
       { label: 'Position', render: (row) => row.sortOrder },
     ],
     fields: [
-      { ...service(MAIN_PAGE), label: 'Page' },
+      SHARED_PAGE,
       ...PLACE_FIELDS,
       { name: 'question', label: 'Question' },
       { name: 'answer', label: 'Answer', kind: 'textarea' },
@@ -939,7 +1101,7 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
       ...PLACE_COLUMNS,
     ],
     fields: [
-      { ...service(MAIN_PAGE), label: 'Page' },
+      SHARED_PAGE,
       ...PLACE_FIELDS,
       { name: 'customerName', label: 'Customer name' },
       { name: 'rating', label: 'Rating', kind: 'select', options: RATINGS },
@@ -962,14 +1124,14 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
         name: 'recipient',
         label: 'Your team’s email address',
         inputType: 'email',
-        showIf: ({ event }) => event === 'ENQUIRY_TEAM',
+        showIf: ({ event }) => ['ENQUIRY_TEAM', 'APPLICATION_TEAM'].includes(event),
       },
       { name: 'subject', label: 'Subject' },
       {
         name: 'body',
         label: 'Message',
         kind: 'textarea',
-        hint: 'Words in double curly brackets are filled in for each email. Enquiries: {{name}}, {{email}}, {{phone}}, {{service}}, {{documents}}, {{price}}, {{message}}. Applications: {{name}}, {{reference}}, {{service}}, {{documents}}, {{price}}, {{status}}, {{note}}.',
+        hint: 'Words in double curly brackets are filled in for each email. Enquiries: {{name}}, {{email}}, {{phone}}, {{service}}, {{documents}}, {{message}}, and for quotes also {{reference}} and {{price}}. Applications: {{name}}, {{reference}}, {{service}}, {{documents}}, {{price}}, {{status}}, {{note}}.',
       },
       ACTIVE,
     ],
@@ -1010,3 +1172,19 @@ export const LEGALIZATION_RESOURCES = Object.freeze({
     nameOf: (row) => `SEO for ${row.service?.name ?? MAIN_PAGE}`,
   },
 });
+
+/** Languages are chosen through translation options, which have their own limits and price. */
+const LANGUAGE_FIELDS = ['label', 'value', 'displayHeading', 'sortOrder', 'isActive'];
+
+/** The options of one list. */
+export function optionsOf({ key, name, description }) {
+  const { options } = LEGALIZATION_RESOURCES;
+  const resource = { ...options, label: name, intro: description };
+  if (key !== 'TRANSLATION_LANGUAGE') return resource;
+  return {
+    ...resource,
+    singular: 'language',
+    columns: options.columns.filter(({ label }) => ['Option', 'Internal value'].includes(label)),
+    fields: options.fields.filter((field) => LANGUAGE_FIELDS.includes(field.name)),
+  };
+}

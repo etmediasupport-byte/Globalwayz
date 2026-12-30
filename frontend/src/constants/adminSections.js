@@ -5,6 +5,7 @@ import {
   CreditCard,
   FileText,
   Globe,
+  Menu,
   MessageSquare,
   Newspaper,
   Settings,
@@ -91,6 +92,13 @@ export const ADMIN_SECTIONS = Object.freeze([
         icon: Stamp,
         // Built: the route is set in routes/routes.jsx.
         pages: LEGALIZATION_PAGES,
+      },
+      {
+        path: 'navigation',
+        label: 'Navigation Management',
+        icon: Menu,
+        // Built: the route is set in routes/routes.jsx.
+        isBuilt: true,
       },
       {
         path: 'reports',

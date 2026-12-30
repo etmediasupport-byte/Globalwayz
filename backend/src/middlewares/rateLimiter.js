@@ -29,6 +29,28 @@ export const publicFormRateLimiter = rateLimit({
     next(new AppError(429, 'RATE_LIMITED', 'Too many messages sent. Please try again later.')),
 });
 
+/** Customers may compare several quotes. Requests that are refused before this do not count. */
+export const quoteRateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 40,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (req, res, next) =>
+    next(
+      new AppError(429, 'RATE_LIMITED', 'Too many attempts. Please try again later.'),
+    ),
+});
+
+/** Files that customers upload in forms. */
+export const fileRateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 100,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (req, res, next) =>
+    next(new AppError(429, 'RATE_LIMITED', 'Too many files were uploaded. Please try again later.')),
+});
+
 export const apiRateLimiter = rateLimit({
   windowMs: env.RATE_LIMIT_WINDOW_MS,
   limit: env.RATE_LIMIT_MAX,

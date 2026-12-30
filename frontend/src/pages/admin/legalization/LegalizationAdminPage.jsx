@@ -8,7 +8,10 @@ import { Applications } from './Applications.jsx';
 import { CombinationEditor } from './CombinationEditor.jsx';
 import { EmailNotice } from './EmailNotice.jsx';
 import { Enquiries } from './Enquiries.jsx';
+import { FormEditor } from './formBuilder/FormEditor.jsx';
+import { FormList } from './formBuilder/FormList.jsx';
 import { FormPreview } from './FormPreview.jsx';
+import { MasterData } from './MasterData.jsx';
 import { Overview } from './Overview.jsx';
 import { PageList } from './pageEditor/PageList.jsx';
 import { PriceSimulator } from './PriceSimulator.jsx';
@@ -24,7 +27,9 @@ const VIEWS = {
   pages: { label: 'Pages', component: PageList },
   overview: { component: Overview },
   simulator: { label: 'Pricing simulator', component: PriceSimulator },
-  preview: { label: 'Preview', component: FormPreview },
+  'master-data': { label: 'Options', component: MasterData },
+  forms: { label: 'Forms', component: FormList },
+  preview: { label: 'Preview of fields', component: FormPreview },
   applications: { label: 'Applications', component: Applications },
   enquiries: { label: 'Enquiries', component: Enquiries },
   tracking: { component: Tracking },
@@ -47,6 +52,7 @@ export default function LegalizationAdminPage() {
   const page = LEGALIZATION_PAGES.find((item) => item.path === path);
   if (itemId && path === 'services') return <ServiceEditor key={itemId} id={itemId} />;
   if (itemId && path === 'service-mapping') return <CombinationEditor key={itemId} id={itemId} />;
+  if (itemId && path === 'form-builder') return <FormEditor key={itemId} id={itemId} />;
   if (path === 'page-editor' && !itemId) {
     return (
       <Suspense fallback={<LoadingScreen />}>

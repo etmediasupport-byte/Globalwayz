@@ -10,6 +10,7 @@ import {
   setEnquiryStatus,
   setItemArchived,
 } from '../../../services/legalizationService.js';
+import { answerRows } from '../../../utils/answerFields.js';
 import { formatDateTime } from '../../../utils/dates.js';
 import { formatMoney } from '../../../utils/money.js';
 import { issuedIn } from '../../../utils/places.js';
@@ -20,9 +21,14 @@ import { StatusBadge } from './StatusBadge.jsx';
 import { ARCHIVED, ENQUIRY_STATUSES } from './statuses.js';
 import { LEGALIZATION_KEY, useChange, useReferences } from './useLegalization.js';
 
-function aboutText({ kind, total, currency }) {
+function About({ kind, reference, total, currency }) {
   if (kind !== 'QUOTE') return 'Question';
-  return total === null ? 'Custom quote' : `Quote of ${formatMoney(total, currency)}`;
+  return (
+    <>
+      {total === null ? 'Custom quote' : `Quote of ${formatMoney(total, currency)}`}
+      {reference && <span className="block text-sm whitespace-nowrap text-muted">{reference}</span>}
+    </>
+  );
 }
 
 function EnquiryDetails({ enquiry }) {
@@ -31,6 +37,7 @@ function EnquiryDetails({ enquiry }) {
     <>
       <DetailList
         rows={[
+          ...(isQuote ? [['Reference', enquiry.reference]] : []),
           ['Name', enquiry.name],
           ['Email', enquiry.email],
           ['Phone', enquiry.phone],
@@ -43,6 +50,7 @@ function EnquiryDetails({ enquiry }) {
                 ['Documents', enquiry.documentCount],
                 ['Speed', enquiry.processingOption?.name],
                 ['Translation', translationText(enquiry)],
+                ...answerRows(enquiry.answers),
               ]
             : []),
           ['Message', enquiry.message],
@@ -65,7 +73,7 @@ export function Enquiries() {
     { label: 'Name', render: (row) => row.name },
     { label: 'Email', render: (row) => row.email },
     { label: 'Service', render: (row) => row.service?.name ?? 'Not chosen' },
-    { label: 'About', render: aboutText },
+    { label: 'About', render: (row) => <About {...row} /> },
     { label: 'Received', render: (row) => formatDateTime(row.createdAt) },
     {
       label: 'Status',
@@ -96,7 +104,7 @@ export function Enquiries() {
     <>
       <ListPanel
         title="Enquiries"
-        searchHint="Name, email or phone"
+        searchHint="Name, email, phone or reference"
         queryKey={[...LEGALIZATION_KEY, 'enquiries']}
         fetchPage={(params, options) => listItems('enquiries', params, options)}
         filters={[
@@ -104,7 +112,7 @@ export function Enquiries() {
           { name: 'parentId', label: 'Service', options: references.data?.services ?? [] },
         ]}
         columns={columns}
-        emptyText="Questions sent from your service pages arrive here."
+        emptyText="Quotes and questions from your service pages arrive here."
         renderActions={(row) => (
           <>
             <IconButton

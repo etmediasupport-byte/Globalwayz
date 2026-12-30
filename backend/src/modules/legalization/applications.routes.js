@@ -11,6 +11,8 @@ import {
   eventSchema,
   idParamsSchema,
 } from './applications.validation.js';
+import { receiveFile } from './forms.files.js';
+import { fileParamsSchema, staffFileSchema, staffFormSchema } from './forms.schema.js';
 import { archiveSchema } from './legalization.validation.js';
 
 const canHandle = requirePermissions(PERMISSIONS.LEGALIZATION_APPLICATIONS);
@@ -42,6 +44,21 @@ applicationsRouter
   .route('/:id')
   .get(validate({ params }), controller.getApplication)
   .put(validate({ params, body: applicationSchema }), controller.updateApplication);
+applicationsRouter
+  .route('/:id/form')
+  .get(validate({ params }), controller.getForm)
+  .put(validate({ params, body: staffFormSchema }), controller.saveForm);
+applicationsRouter.post(
+  '/:id/files',
+  receiveFile,
+  validate({ params, body: staffFileSchema }),
+  controller.uploadFile,
+);
+applicationsRouter.get(
+  '/:id/files/:fileId',
+  validate({ params: fileParamsSchema }),
+  controller.downloadFile,
+);
 applicationsRouter.post(
   '/:id/events',
   validate({ params, body: eventSchema }),

@@ -1,6 +1,7 @@
-import { Check, Plus, Star } from 'lucide-react';
+import { Check, Clock, FileText, Plus, Star } from 'lucide-react';
 import { imageUrl } from '../../utils/images.js';
 import { ServiceIcon } from '../legalization/ServiceIcon.jsx';
+import { CARD } from './cardStyles.js';
 
 // items: [{ id?, title, text, icon?, ... }]. Texts are plain, with line breaks.
 const keyOf = ({ id }, index) => id ?? index;
@@ -14,17 +15,31 @@ function Text({ children, className = 'mt-1' }) {
   );
 }
 
-/** Points with a tick or an icon, or numbered steps. */
+const Tile = ({ className = '', ...props }) => (
+  <span
+    aria-hidden="true"
+    className={`flex size-11 shrink-0 items-center justify-center rounded-xl bg-mist text-secondary ${className}`}
+    {...props}
+  />
+);
+
+/** Points with a tick or an icon, or numbered steps joined by a line. */
 export function PointList({ items, isNumbered = false, titleAs: Title = 'h3' }) {
   const List = isNumbered ? 'ol' : 'ul';
   return (
-    <List className="space-y-6">
+    <List className={isNumbered ? '' : 'space-y-6'}>
       {items.map((item, index) => (
-        <li key={keyOf(item, index)} className="flex gap-4">
+        <li
+          key={keyOf(item, index)}
+          className={`flex gap-4 sm:gap-5 ${isNumbered ? 'relative pb-9 last:pb-0' : ''}`}
+        >
+          {isNumbered && index < items.length - 1 && (
+            <span aria-hidden="true" className="absolute top-10 bottom-0 left-[1.1875rem] w-0.5 bg-line" />
+          )}
           <span
             aria-hidden="true"
-            className={`flex size-9 shrink-0 items-center justify-center rounded-full font-display font-bold ${
-              isNumbered ? 'bg-primary text-background' : 'on-light bg-teal text-primary'
+            className={`flex shrink-0 items-center justify-center rounded-full font-display font-bold ${
+              isNumbered ? 'size-10 bg-primary text-background' : 'on-light size-9 bg-teal text-primary'
             }`}
           >
             {isNumbered && index + 1}
@@ -44,7 +59,12 @@ export function PointList({ items, isNumbered = false, titleAs: Title = 'h3' }) 
                 {item.title}
               </Title>
             )}
-            {item.duration && <p className="font-semibold text-secondary">{item.duration}</p>}
+            {item.duration && (
+              <p className="mt-1 flex items-center gap-1.5 font-semibold text-secondary">
+                <Clock aria-hidden="true" className="size-4 shrink-0" />
+                {item.duration}
+              </p>
+            )}
             <Text>{item.text}</Text>
             {item.image && (
               <img
@@ -61,20 +81,31 @@ export function PointList({ items, isNumbered = false, titleAs: Title = 'h3' }) 
   );
 }
 
+/** Four fit next to each other, any other number in rows of three. */
+const columnsFor = ({ length }) => (length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3');
+
 /** A few short points side by side. */
 export function PointGrid({ items, isNumbered = false }) {
   const List = isNumbered ? 'ol' : 'ul';
   return (
-    <List className="grid gap-x-10 gap-y-9 sm:grid-cols-2 lg:grid-cols-3">
+    <List className={`grid gap-5 sm:grid-cols-2 ${columnsFor(items)}`}>
       {items.map((item, index) => (
-        <li key={keyOf(item, index)} className="min-w-0 border-t-2 border-primary pt-5">
+        <li key={keyOf(item, index)} className={`${CARD} p-6`}>
           {(isNumbered || item.icon) && (
-            <p aria-hidden="true" className="mb-3 flex items-center gap-3 text-secondary">
-              {isNumbered && <span className="font-display text-2xl font-extrabold">{index + 1}</span>}
-              {item.icon && <ServiceIcon name={item.icon} className="size-7" />}
-            </p>
+            <div aria-hidden="true" className="mb-5 flex items-center justify-between gap-3">
+              {item.icon ? (
+                <Tile>
+                  <ServiceIcon name={item.icon} />
+                </Tile>
+              ) : (
+                <Tile className="font-display text-lg font-extrabold">{index + 1}</Tile>
+              )}
+              {isNumbered && item.icon && (
+                <span className="font-display text-3xl font-extrabold text-muted">{index + 1}</span>
+              )}
+            </div>
           )}
-          {item.title && <h3 className="text-xl font-bold break-words">{item.title}</h3>}
+          {item.title && <h3 className="text-lg font-bold break-words">{item.title}</h3>}
           <Text className="mt-2">{item.text}</Text>
         </li>
       ))}
@@ -85,11 +116,17 @@ export function PointGrid({ items, isNumbered = false }) {
 /** items may have isRequired. Only optional ones are marked. */
 export function Checklist({ items }) {
   return (
-    <ul className="border-t border-line">
+    <ul className="space-y-3">
       {items.map((item, index) => (
-        <li key={keyOf(item, index)} className="flex gap-3.5 border-b border-line py-3.5">
-          {item.icon && <ServiceIcon name={item.icon} className="mt-0.5 size-5 text-secondary" />}
-          <div className="min-w-0">
+        <li key={keyOf(item, index)} className={`${CARD} flex gap-4 p-4 sm:p-5`}>
+          <Tile>
+            {item.icon ? (
+              <ServiceIcon name={item.icon} className="size-5" />
+            ) : (
+              <FileText className="size-5" strokeWidth={1.8} />
+            )}
+          </Tile>
+          <div className="min-w-0 self-center">
             <p className="font-semibold break-words">
               {item.title}
               {item.isRequired === false && (
@@ -107,11 +144,11 @@ export function Checklist({ items }) {
 /** Rows with a value such as a price or a number of days. valueName: the key of that value. */
 export function ValueList({ items, valueName }) {
   return (
-    <ul className="border-t border-line">
+    <ul className="space-y-3">
       {items.map((item, index) => (
         <li
           key={keyOf(item, index)}
-          className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1 border-b border-line py-4"
+          className={`${CARD} flex flex-wrap items-center justify-between gap-x-8 gap-y-2 p-5 sm:px-6`}
         >
           <div className="min-w-0 flex-[1_1_14rem]">
             <p className="text-lg font-semibold break-words">{item.title}</p>
@@ -128,28 +165,28 @@ export function ValueList({ items, valueName }) {
 
 export function FaqList({ items }) {
   return (
-    <div className="border-t border-line">
+    <div className="space-y-3">
       {items.map((item, index) => (
-        <details key={keyOf(item, index)} className="group border-b border-line">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-6 py-4 font-display text-lg font-bold [&::-webkit-details-marker]:hidden">
+        <details key={keyOf(item, index)} className={`${CARD} group`}>
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-6 rounded-xl px-5 py-4 font-display text-lg font-bold sm:px-6 [&::-webkit-details-marker]:hidden">
             {item.title}
             <Plus
               aria-hidden="true"
-              className="shrink-0 transition-transform group-open:rotate-45"
+              className="shrink-0 text-secondary transition-transform group-open:rotate-45"
             />
           </summary>
-          <Text className="pb-5">{item.text}</Text>
+          <Text className="px-5 pb-5 sm:px-6">{item.text}</Text>
         </details>
       ))}
     </div>
   );
 }
 
-export function ReviewList({ items, className = 'space-y-8' }) {
+export function ReviewList({ items, className = 'space-y-5' }) {
   return (
     <ul className={className}>
       {items.map(({ rating, title, text, id }, index) => (
-        <li key={id ?? index} className="min-w-0">
+        <li key={id ?? index} className={`${CARD} flex flex-col p-6`}>
           <p role="img" aria-label={`${rating} out of 5`} className="flex gap-1">
             {[1, 2, 3, 4, 5].map((star) => (
               <Star
@@ -160,11 +197,18 @@ export function ReviewList({ items, className = 'space-y-8' }) {
             ))}
           </p>
           {text && (
-            <blockquote className="mt-2 text-lg leading-relaxed break-words whitespace-pre-line">
+            <blockquote className="mt-4 text-lg leading-relaxed break-words whitespace-pre-line">
               {text}
             </blockquote>
           )}
-          {title && <p className="mt-2 font-semibold">{title}</p>}
+          {title && (
+            <p className="mt-auto flex items-center gap-3 pt-5 font-semibold">
+              <Tile className="rounded-full font-display font-bold">
+                {[...title.trim()][0]?.toUpperCase()}
+              </Tile>
+              <span className="min-w-0 break-words">{title}</span>
+            </p>
+          )}
         </li>
       ))}
     </ul>

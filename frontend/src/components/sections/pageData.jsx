@@ -1,6 +1,7 @@
 import { PATHS } from '../../constants/paths.js';
 import { serviceTypeName } from '../../constants/serviceTypes.js';
-import { getAdminQuote, getLegalizationQuote } from '../../services/legalizationService.js';
+import { formatDays } from '../../utils/dates.js';
+import { formatMoney } from '../../utils/money.js';
 import { PlaceLine, RegionLine } from './PlaceLines.jsx';
 
 /*
@@ -10,27 +11,56 @@ import { PlaceLine, RegionLine } from './PlaceLines.jsx';
 
 const group = (title, key, items) => (items?.length > 0 ? [{ title, [key]: items }] : []);
 
-// Customers cannot ask the price of a service that is not published yet, but its preview can.
-const quoteFor = (isPreview) => (service, choices, options) =>
-  isPreview
-    ? getAdminQuote(service.id, choices, options)
-    : getLegalizationQuote(service.slug, choices, options);
+const START = [
+  { to: PATHS.HOME, label: 'Home' },
+  { to: PATHS.LEGALIZATION, label: 'All services' },
+];
+const crumb = ({ name, slug }) => ({ to: `${PATHS.LEGALIZATION}/${slug}`, label: name });
 
-function backFromService({ parent, place, name, slug }) {
-  if (place) return { to: `${PATHS.LEGALIZATION}/${slug}`, label: name };
-  if (parent) return { to: `${PATHS.LEGALIZATION}/${parent.slug}`, label: parent.name };
-  return { to: PATHS.LEGALIZATION, label: 'All services' };
+function serviceTrail({ parent, place, name, slug }) {
+  const trail = [...START, ...(parent ? [crumb(parent)] : []), crumb({ name, slug })];
+  if (!place) return trail;
+  const { destination, originName } = place;
+  return [
+    ...trail,
+    {
+      label: [destination?.name, originName && `issued in ${originName}`].filter(Boolean).join(', '),
+    },
+  ];
+}
+
+/** The price, the time and the documents at a glance, as far as they are known. */
+function serviceFacts({ quote, documents }) {
+  const options = quote?.isOffered ? quote.processingOptions : [];
+  const required = documents.filter(({ isRequired }) => isRequired).length;
+  return [
+    quote?.isOffered &&
+      quote.total && {
+        id: 'price',
+        label: 'Price for 1 document',
+        value: formatMoney(quote.total, quote.currency),
+      },
+    options.length > 0 && {
+      id: 'time',
+      label: 'Processing time',
+      value: formatDays(
+        Math.min(...options.map(({ daysMin }) => daysMin)),
+        Math.max(...options.map(({ daysMax }) => daysMax)),
+      ),
+    },
+    required > 0 && { id: 'documents', label: 'Documents needed', value: required },
+  ].filter(Boolean);
 }
 
 /** A service, or one of its combinations with a destination and an issuing place. */
 export function servicePageData(service, { isPreview = false } = {}) {
   const { hero, place, slug } = service;
   const { countryId, originCountryId, stateId } = place?.choices ?? {};
-  const fetchQuote = quoteFor(isPreview);
   return {
     // Forms start again when this changes.
     key: JSON.stringify([slug, place?.choices]),
-    back: backFromService(service),
+    trail: serviceTrail(service),
+    facts: serviceFacts(service),
     hero: {
       ...hero,
       eyebrow: serviceTypeName(service.type),
@@ -54,14 +84,10 @@ export function servicePageData(service, { isPreview = false } = {}) {
           to: `${PATHS.LEGALIZATION}/${slug}/${path}`,
         })),
       ),
+      ...group('Related services', 'services', service.related),
     ],
-    calculator: {
-      slug,
-      isPreview,
-      fetchQuote: (choices, options) => fetchQuote(service, choices, options),
-      lists: service,
-      initial: place?.choices,
-    },
+    // The props of QuoteCalculator.
+    calculator: { service, isPreview, initial: place?.choices },
     enquiry: { slug, isPreview, places: place && { countryId, originCountryId, stateId } },
   };
 }
@@ -72,7 +98,14 @@ export function placePageData(place, { isPreview = false } = {}) {
   const { countryId, originCountryId, stateId } = place.choices;
   return {
     key: `${place.kind} ${place.slug}`,
-    back: { to: PATHS.LEGALIZATION, label: 'All services' },
+    trail: [
+      ...START,
+      ...(place.kind === 'cities'
+        ? [{ to: `${PATHS.ISSUED_IN}/${place.state.slug}`, label: place.state.name }]
+        : []),
+      { label: place.name },
+    ],
+    facts: [],
     hero: {
       title: place.name,
       eyebrow: isDestination ? 'Documents for use in' : 'Documents issued in',
@@ -85,8 +118,8 @@ export function placePageData(place, { isPreview = false } = {}) {
     texts: [],
     documents: [],
     fields: [],
-    faqs: [],
-    reviews: [],
+    faqs: place.faqs,
+    reviews: place.reviews,
     quote: null,
     links: [
       ...group('Services', 'services', place.services),
@@ -109,7 +142,6 @@ export function placePageData(place, { isPreview = false } = {}) {
             })),
             initial: place.choices,
             isPreview,
-            fetchQuote: quoteFor(isPreview),
           }
         : null,
     enquiry: { isPreview, places: { countryId, originCountryId, stateId } },

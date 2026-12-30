@@ -175,11 +175,23 @@ export async function findPublished(where) {
   });
 }
 
-export async function findPublishedDocument(id) {
+async function findPublishedContent(where) {
   const prisma = await getPrisma();
-  const page = await prisma.cmsPage.findUnique({
-    where: { id },
-    select: { publishedDocument: true },
-  });
+  const page = await prisma.cmsPage.findUnique({ where, select: { publishedDocument: true } });
   return page?.publishedDocument ?? null;
+}
+export const findPublishedDocument = (id) => findPublishedContent({ id });
+/** The key of a standard page is just its kind. */
+export const findPublishedTemplate = (kind) => findPublishedContent({ targetKey: kind });
+
+/** Something to show a standard page with: { serviceId, countryId }, best one that is public. */
+export async function findExamples() {
+  const prisma = await getPrisma();
+  const orderBy = [{ isActive: 'desc' }, { sortOrder: 'asc' }, { name: 'asc' }];
+  const query = { where: { archivedAt: null }, select: { id: true } };
+  const [service, country] = await Promise.all([
+    prisma.legalizationService.findFirst({ ...query, orderBy: [{ isPublished: 'desc' }, ...orderBy] }),
+    prisma.country.findFirst({ ...query, orderBy }),
+  ]);
+  return { serviceId: service?.id, countryId: country?.id };
 }

@@ -9,9 +9,13 @@ import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler.js';
 import { serveFrontend } from './middlewares/serveFrontend.js';
 import { getPageMeta } from './modules/legalization/legalization.service.js';
+import { seoRouter } from './modules/seo/seo.routes.js';
 import { apiRouter } from './routes/index.js';
 
 const FRONTEND_BUILD = path.resolve(import.meta.dirname, '../../frontend/dist');
+
+// Searches of the staff can contain a customer's name, email or phone number.
+morgan.token('url', (req) => req.originalUrl.split('?')[0]);
 
 // In development Vite serves the frontend instead.
 export function createApp({ frontendDirectory = env.isProduction ? FRONTEND_BUILD : null } = {}) {
@@ -34,7 +38,10 @@ export function createApp({ frontendDirectory = env.isProduction ? FRONTEND_BUIL
   app.use('/api/v1', apiRouter);
   app.use('/api', notFoundHandler);
 
-  if (frontendDirectory) app.use(serveFrontend(frontendDirectory, { getPageMeta }));
+  app.use(seoRouter);
+  if (frontendDirectory) {
+    app.use(serveFrontend(frontendDirectory, { getPageMeta, origin: env.CORS_ORIGINS[0] }));
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

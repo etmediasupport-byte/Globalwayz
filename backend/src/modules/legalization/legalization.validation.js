@@ -23,7 +23,12 @@ export const text = (max) => z.string().trim().min(1, 'This is required').max(ma
 export const optionalText = (max) => optional(z.string().trim().max(max));
 export const id = z.guid('Choose an item from the list');
 export const optionalId = optional(id);
-export const email = z.string().trim().toLowerCase().max(191).pipe(z.email('Enter a valid email address'));
+export const email = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(191)
+  .pipe(z.email('Enter a valid email address'));
 const money = z.coerce
   .string()
   .trim()
@@ -39,7 +44,9 @@ const sortOrder = z.coerce.number().int().min(0).max(100_000).default(0);
 const isActive = z.boolean().default(true);
 
 // The name of a file made by the image upload endpoint.
-const image = optional(z.string().regex(/^[0-9a-f-]{36}\.(jpg|png|webp)$/, 'Upload the image again'));
+const image = optional(
+  z.string().regex(/^[0-9a-f-]{36}\.(jpg|png|webp)$/, 'Upload the image again'),
+);
 const idList = z.array(id).max(500).default([]);
 
 export const SERVICE_TYPES = ['APOSTILLE', 'ATTESTATION', 'LEGALIZATION'];
@@ -52,6 +59,10 @@ const slug = optional(
     .max(120)
     .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Use small letters, numbers and hyphens only'),
 );
+
+const icon = optional(z.string().regex(/^[a-z-]{1,40}$/));
+/** How a record appears in the website menus. */
+const inMenus = { showInNav: z.boolean().default(true), navLabel: optionalText(60) };
 
 /** What countries, states and cities have in common. */
 const placeDetails = {
@@ -67,6 +78,7 @@ const placeDetails = {
 
 export const countrySchema = z.object({
   ...placeDetails,
+  ...inMenus,
   isoCode: z
     .string()
     .trim()
@@ -77,7 +89,7 @@ export const countrySchema = z.object({
   legalizationType: optional(z.enum(SERVICE_TYPES)),
 });
 
-export const stateSchema = z.object({ ...placeDetails, countryId: id });
+export const stateSchema = z.object({ ...placeDetails, ...inMenus, countryId: id });
 
 export const citySchema = z.object({ ...placeDetails, stateId: id });
 
@@ -91,14 +103,15 @@ const forPlaceNeedsService = (schema) =>
     { path: ['serviceId'], message: 'Choose a service to limit this to a place' },
   );
 
-export const visaCategorySchema = z.object({
+export const categorySchema = z.object({
   name: text(120),
+  parentId: optionalId,
   description: optionalText(500),
+  icon,
+  ...inMenus,
   sortOrder,
   isActive,
 });
-
-export const categorySchema = visaCategorySchema.extend({ parentId: optionalId });
 
 export const serviceSchema = z.object({
   name: text(120),
@@ -108,7 +121,7 @@ export const serviceSchema = z.object({
   slug,
   summary: text(300),
   description: optionalText(10_000),
-  icon: optional(z.string().regex(/^[a-z-]{1,40}$/)),
+  icon,
   thumbnail: image,
   heroImage: image,
   countryIds: idList,
@@ -116,7 +129,7 @@ export const serviceSchema = z.object({
   stateIds: idList,
   cityIds: idList,
   sortOrder,
-  showInNav: z.boolean().default(false),
+  ...inMenus,
   isFeatured: z.boolean().default(false),
   isPublished: z.boolean().default(false),
   isActive,
@@ -142,7 +155,15 @@ const few = (schema) => z.array(schema).max(30).default([]);
 const charge = z
   .object({
     type: z.enum(
-      ['SERVICE', 'GOVERNMENT', 'VERIFICATION', 'TRANSLATION', 'COURIER', 'PROCESSING', 'ADDITIONAL'],
+      [
+        'SERVICE',
+        'GOVERNMENT',
+        'VERIFICATION',
+        'TRANSLATION',
+        'COURIER',
+        'PROCESSING',
+        'ADDITIONAL',
+      ],
       'Choose a type',
     ),
     // Shown to the customer instead of the name of the type.
@@ -209,18 +230,41 @@ const inOrder = [
   { path: ['daysMax'], message: 'This cannot be less than the fastest time' },
 ];
 
+// Left empty, a new item comes last and an existing one stays where it is.
+const position = optional(z.coerce.number().int().min(0).max(100_000));
+
+/** What every option has. Left empty, the value is made from the name. */
+const optionParts = {
+  value: optional(
+    z
+      .string()
+      .trim()
+      .max(60)
+      .regex(/^[A-Za-z0-9_-]+$/, 'Use only letters, numbers, hyphens and underscores'),
+  ),
+  description: optionalText(500),
+  serviceIds: idList,
+  countryIds: idList,
+  stateIds: idList,
+  sortOrder: position,
+  isActive,
+};
+const optionFee = {
+  extraFee: moneyOrZero,
+  extraFeePer: z.enum(['DOCUMENT', 'APPLICATION']).default('APPLICATION'),
+  currency,
+};
+
+export const visaCategorySchema = z.object({ name: text(120), ...optionParts, ...optionFee });
+
 export const processingOptionSchema = z
   .object({
     name: text(80),
-    description: optionalText(500),
+    ...optionParts,
+    ...optionFee,
     daysMin: days,
     daysMax: days,
-    extraFee: moneyOrZero,
-    extraFeePer: z.enum(['DOCUMENT', 'APPLICATION']).default('APPLICATION'),
-    currency,
     isForAllServices: z.boolean().default(true),
-    sortOrder,
-    isActive,
   })
   .refine(...inOrder);
 
@@ -264,14 +308,18 @@ export const bulkMappingSchema = z.object({
   isPublished: z.boolean().default(false),
 });
 
-export const translationOptionSchema = z.object({
-  sourceLanguage: text(60),
-  targetLanguage: text(60),
-  pricePerPage: money,
-  currency,
-  sortOrder,
-  isActive,
-});
+export const translationOptionSchema = z
+  .object({
+    sourceLanguageId: id,
+    targetLanguageId: id,
+    ...optionParts,
+    pricePerPage: money,
+    currency,
+  })
+  .refine(({ sourceLanguageId, targetLanguageId }) => sourceLanguageId !== targetLanguageId, {
+    path: ['targetLanguageId'],
+    message: 'Choose another language',
+  });
 
 const heading = text(200);
 const items = z
@@ -359,9 +407,20 @@ export const notificationSchema = z.object({
   isActive,
 });
 
-export const optionListSchema = z.object({ name: text(120), isActive });
+export const optionListSchema = z.object({
+  name: text(120),
+  description: optionalText(300),
+  sortOrder: position,
+  isActive,
+});
 
-export const optionSchema = z.object({ optionListId: id, label: text(150), sortOrder, isActive });
+export const optionSchema = z.object({
+  optionListId: id,
+  label: text(150),
+  ...optionParts,
+  ...optionFee,
+  dependsOnIds: idList,
+});
 
 export const fieldSchema = forPlaceNeedsService(
   z.object({
@@ -372,6 +431,7 @@ export const fieldSchema = forPlaceNeedsService(
     label: text(150),
     helpText: optionalText(300),
     isRequired: z.boolean().default(false),
+    isInCalculator: z.boolean().default(false),
     sortOrder,
     isActive,
   }),
@@ -380,7 +440,11 @@ export const fieldSchema = forPlaceNeedsService(
     path: ['optionListId'],
     message: 'Choose the dropdown list to show',
   })
-  .transform((field) => (field.type === 'SELECT' ? field : { ...field, optionListId: null }));
+  .transform((field) => ({
+    ...field,
+    optionListId: field.type === 'SELECT' ? field.optionListId : null,
+    isInCalculator: field.isInCalculator && field.type !== 'FILE',
+  }));
 
 // "none" finds items that are not limited to a place of that kind.
 const placeFilter = z.union([z.guid(), z.literal('none')]).optional();
@@ -404,6 +468,8 @@ export const bulkSchema = z.object({
   ids: z.array(z.guid()).min(1).max(100),
   action: z.enum(['activate', 'deactivate', 'publish', 'unpublish', 'archive']),
 });
+/** All items of a list, in their new order. */
+export const reorderSchema = z.object({ ids: z.array(z.guid()).min(1).max(1000) });
 export const archiveSchema = z.object({ isArchived: z.boolean() });
 
 const placeParts = z.object({ serviceId: id, ...place });
@@ -444,8 +510,13 @@ export const choices = {
     quantity.default(1),
   ),
 };
-export const quoteQuerySchema = z.object(choices);
-export const adminQuoteQuerySchema = z.object({ serviceId: id, ...choices });
+// Options of lists that were chosen, separated by commas, because they can cost extra.
+const optionIds = z.preprocess(
+  (value) => (typeof value === 'string' && value ? value.split(',') : []),
+  z.array(z.guid()).max(50),
+);
+export const quoteQuerySchema = z.object({ ...choices, optionIds });
+export const adminQuoteQuerySchema = z.object({ serviceId: id, ...choices, optionIds });
 export const simulationQuerySchema = adminQuoteQuerySchema.extend({
   // The day to price for. Without one it is today.
   day: z.preprocess((value) => value || undefined, z.iso.date('Enter a date').optional()),
