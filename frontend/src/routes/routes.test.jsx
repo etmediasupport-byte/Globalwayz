@@ -257,6 +257,28 @@ describe('routes', () => {
     expect(await heading('Document services')).toBeTruthy();
   });
 
+  it('shows a card with price and time for every destination', async () => {
+    const country = (id, extra) => ({
+      ...{ id, name: id, slug: id, isoCode: 'AE', flag: null, image: null, price: null, time: null },
+      ...extra,
+    });
+    legalizationService.getLegalizationOverview.mockResolvedValue({
+      services: [DEGREE],
+      ...NO_CONTENT,
+      destinations: [
+        country('uae', {
+          price: { total: '2500.00', currency: 'INR' },
+          time: { daysMin: 5, daysMax: 7 },
+        }),
+        country('peru'),
+      ],
+    });
+    renderAt('/legalization');
+    const uae = await screen.findByRole('link', { name: /uae.*5 to 7 days.*₹2,500/ });
+    expect(uae.getAttribute('href')).toBe('/destinations/uae');
+    expect(screen.getByRole('link', { name: /peru.*On request/ })).toBeTruthy();
+  });
+
   it('shows the managed content of a service and sends questions', async () => {
     legalizationService.getLegalizationService.mockResolvedValue({
       ...SERVICE_PAGE,

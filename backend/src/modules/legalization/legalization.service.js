@@ -13,7 +13,7 @@ import {
   pickForPage,
   validMappings,
 } from './legalization.places.js';
-import { calculateQuote } from './legalization.pricing.js';
+import { calculateQuote, getDestinations } from './legalization.pricing.js';
 import * as repository from './legalization.repository.js';
 import { MAIN_PAGE_KEY, RESOURCES } from './legalization.resources.js';
 
@@ -401,16 +401,17 @@ export const getCalculatorFields = async (serviceId, choices) =>
 // --- Public ---
 
 export async function getOverview() {
-  const [services, categories, destinations, sections, records, reviews, seo] = await Promise.all([
+  const [services, categories, offers, sections, records, reviews, seo] = await Promise.all([
     repository.findVisibleServices(),
     repository.findActiveCategories(),
-    repository.findDestinations(),
+    repository.findVisibleOffers({}),
     repository.findMainSections(),
     getRecords(),
     findReviews([{}]),
     repository.findActiveSeo(MAIN_PAGE_KEY),
   ]);
   const { steps, faqs } = records;
+  const destinations = await getDestinations(offers);
   return { services, categories, destinations, sections, steps, faqs, reviews, meta: toMeta(seo) };
 }
 

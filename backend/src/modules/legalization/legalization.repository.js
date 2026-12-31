@@ -382,7 +382,9 @@ const offerSelect = (choices) => ({
       visaCategoryId: true,
       isActive: true,
       isPublished: true,
-      country: { select: { ...place.select, isoCode: true, flag: true, sortOrder: true } },
+      country: {
+        select: { ...place.select, isoCode: true, flag: true, image: true, sortOrder: true },
+      },
       originCountry: place,
       state: place,
       city: place,
@@ -457,6 +459,21 @@ export async function findMatchingProcessingTimes(serviceId, choices) {
   return prisma.legalizationProcessingTime.findMany({
     where: { ...ACTIVE, serviceId, ...forPlace(choices) },
   });
+}
+
+/** Everything that sets the prices and times of these services, for every place. */
+export async function findPricing(serviceIds) {
+  const prisma = await getPrisma();
+  const where = { ...ACTIVE, serviceId: { in: serviceIds } };
+  const [rules, times, options] = await Promise.all([
+    prisma.legalizationPrice.findMany({
+      where: { ...where, isPublished: true },
+      include: { processingOption: NAME },
+    }),
+    prisma.legalizationProcessingTime.findMany({ where }),
+    findActiveProcessingOptions(),
+  ]);
+  return { rules, times, options };
 }
 
 export async function findActiveTranslationOption(id) {
@@ -742,34 +759,6 @@ export async function findPlacePageById(kind, id) {
   const prisma = await getPrisma();
   const { model, select } = PLACE_PAGES[kind];
   return prisma[model].findUnique({ where: { id }, select });
-}
-
-/** Active countries that are the destination of a published combination of a visible service. */
-export async function findDestinations() {
-  const prisma = await getPrisma();
-  const pairs = await prisma.legalizationServiceMapping.groupBy({
-    by: ['countryId', 'serviceId'],
-    where: { ...ACTIVE, isPublished: true, country: ACTIVE, service: VISIBLE_SERVICE },
-  });
-  if (pairs.length === 0) return [];
-  const [services, countries] = await Promise.all([
-    prisma.legalizationService.findMany({
-      where: { id: { in: [...new Set(pairs.map(({ serviceId }) => serviceId))] } },
-      select: { id: true, countries: ids },
-    }),
-    prisma.country.findMany({
-      where: { id: { in: [...new Set(pairs.map(({ countryId }) => countryId))] } },
-      select: { ...ORIGIN, isoCode: true, flag: true },
-      orderBy: BY_ORDER,
-    }),
-  ]);
-  const lists = new Map(services.map(({ id, countries: list }) => [id, list]));
-  const isAllowed = ({ serviceId, countryId }) => {
-    const list = lists.get(serviceId);
-    return list.length === 0 || list.some(({ id }) => id === countryId);
-  };
-  const allowed = new Set(pairs.filter(isAllowed).map(({ countryId }) => countryId));
-  return countries.filter(({ id }) => allowed.has(id));
 }
 
 async function findServiceDetails(where) {

@@ -11,9 +11,9 @@ vi.mock('../../src/modules/legalization/applications.repository.js');
 
 const { createApp } = await import('../../src/app.js');
 const { getSessionUser } = await import('../../src/modules/auth/auth.service.js');
-const { applyRule, availableOptions, describeConflict, findConflict, pickRule } = await import(
-  '../../src/modules/legalization/legalization.pricing.js'
-);
+const {
+  applyRule, availableOptions, describeConflict, findConflict, getDestinations, pickRule,
+} = await import('../../src/modules/legalization/legalization.pricing.js');
 const { divide, fromHundredths, toHundredths } = await import('../../src/utils/money.js');
 const applications = await import('../../src/modules/legalization/applications.repository.js');
 const repository = await import('../../src/modules/legalization/legalization.repository.js');
@@ -363,5 +363,66 @@ describe('API', () => {
     const response = await save(body);
     expect(response.status).toBe(422);
     expect(response.body.details[0].field).toBe(`body.${field}`);
+  });
+});
+
+describe('country cards', () => {
+  const FRANCE = guid(8);
+  const country = (id, name, extra) => ({
+    id, name, slug: name.toLowerCase(), isoCode: 'XX', flag: null, image: null, sortOrder: 0, isActive: true, ...extra,
+  });
+  const uae = country(UAE, 'UAE', { image: 'dubai.jpg' });
+  const combination = (place, extra) => ({
+    countryId: place.id, country: place, originCountryId: null, stateId: null, cityId: null,
+    visaCategoryId: null, isActive: true, isPublished: true, ...extra,
+  });
+  const offer = (...mappings) => ({ id: SERVICE, hasMappings: true, mappings });
+  const express = option(EXPRESS, 'Express', '500.00', { daysMin: 1, daysMax: 2 });
+  const pricing = (rules, options = [express, option(NORMAL, 'Normal', '0.00')]) =>
+    repository.findPricing.mockResolvedValue({ rules, options, times: [] });
+
+  it('shows the lowest price with the time that belongs to it', async () => {
+    pricing([
+      rule(),
+      rule({ id: 'uae', countryId: UAE, charges: [charge('SERVICE', '3000.00')] }),
+      rule({ id: 'other', serviceId: guid(9), charges: [charge('SERVICE', '1.00')] }),
+    ]);
+    const cards = await getDestinations([
+      offer(combination(uae), combination(country(FRANCE, 'France'))),
+    ]);
+    expect(cards.map(({ name, price, time }) => [name, price.total, time.daysMax])).toEqual([
+      ['France', '1000.00', 7],
+      ['UAE', '3000.00', 7],
+    ]);
+    expect(cards[1].image).toBe('dubai.jpg');
+  });
+
+  it('counts prices for one issuing state only where that state is offered', async () => {
+    const kerala = rule({
+      id: 'kerala', originCountryId: INDIA, stateId: KERALA, charges: [charge('SERVICE', '600.00')],
+      processingOptionId: NORMAL, processingOption: { name: 'Normal' },
+    });
+    const place = (name) => ({ name, isActive: true });
+    const inKerala = {
+      originCountryId: INDIA, originCountry: place('India'), stateId: KERALA, state: place('Kerala'),
+    };
+    pricing([rule(), kerala]);
+    const total = async (...rows) => (await getDestinations([offer(...rows)]))[0].price.total;
+    expect(await total(combination(uae))).toBe('1000.00');
+    expect(await total(combination(uae, inKerala))).toBe('600.00');
+  });
+
+  it('has cards without a price, but none for hidden combinations', async () => {
+    pricing([rule({ mode: 'CUSTOM_QUOTE' })], []);
+    expect(await getDestinations([offer(combination(uae))])).toMatchObject([
+      { name: 'UAE', price: null, time: null },
+    ]);
+    const inactive = country(FRANCE, 'France', { isActive: false });
+    expect(
+      await getDestinations([
+        offer(combination(uae, { isPublished: false }), combination(inactive)),
+        { ...offer(), hasMappings: false },
+      ]),
+    ).toEqual([]);
   });
 });

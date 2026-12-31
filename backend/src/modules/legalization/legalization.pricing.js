@@ -1,7 +1,15 @@
 import { toDay, today } from '../../utils/days.js';
 import { divide, fromHundredths, percentOf, toHundredths } from '../../utils/money.js';
 import { isOptionOffered } from './legalization.options.js';
-import { byCloseness, closeness, completeOrigin, isOffered } from './legalization.places.js';
+import {
+  byCloseness,
+  closeness,
+  completeOrigin,
+  isForPlace,
+  isOffered,
+  placeKey,
+  validMappings,
+} from './legalization.places.js';
 import * as repository from './legalization.repository.js';
 
 /*
@@ -330,9 +338,21 @@ function cheapest(speeds) {
   if (new Set(priced.map(({ price }) => price.currency)).size > 1) return priced[0];
   const [first] = priced.toSorted((a, b) => {
     const difference = toHundredths(a.price.total) - toHundredths(b.price.total);
-    return difference < 0n ? -1 : difference > 0n ? 1 : a.option.daysMax - b.option.daysMax;
+    if (difference !== 0n) return difference < 0n ? -1 : 1;
+    return (a.option?.daysMax ?? 0) - (b.option?.daysMax ?? 0);
   });
   return first ?? speeds[0];
+}
+
+/** The price with one speed. rules: those for the service and place. */
+function priceOption(rules, option, { day, ...choices }) {
+  const { documentCount } = choices;
+  const criteria = { processingOptionId: option?.id ?? null, documentCount, day };
+  const rule = pickRule(rules, criteria);
+  const price = rule
+    ? applyRule(rule, { option, ...choices })
+    : { problem: 'No pricing rule applies' };
+  return { option, criteria, rule, price };
 }
 
 /**
@@ -359,20 +379,9 @@ export async function priceService(serviceId, input, { withDrafts = false, day =
     repository.findChosenExtras(choices),
   ]);
 
-  const priceWith = (option) => {
-    const criteria = { processingOptionId: option?.id ?? null, documentCount, day };
-    const rule = pickRule(rules, criteria);
-    const price = rule
-      ? applyRule(rule, {
-          option,
-          translation,
-          extras,
-          documentCount,
-          translationPages: choices.translationPages,
-        })
-      : { problem: 'No pricing rule applies' };
-    return { option, criteria, rule, price };
-  };
+  const { translationPages } = choices;
+  const priceWith = (option) =>
+    priceOption(rules, option, { day, documentCount, translation, extras, translationPages });
   const speeds = availableOptions(options, times, {
     ...choices,
     serviceId,
@@ -424,6 +433,63 @@ export async function priceService(serviceId, input, { withDrafts = false, day =
 
 export const calculateQuote = async (serviceId, choices) =>
   (await priceService(serviceId, choices)).quote;
+
+/** The destination alone, and with every issuing place that has its own combination. */
+function placesOf(mappings) {
+  const places = mappings.flatMap(({ countryId, originCountryId, stateId }) => [
+    { countryId },
+    { countryId, originCountryId, stateId },
+  ]);
+  return [...new Map(places.map((place) => [placeKey(place), place])).values()];
+}
+
+/**
+ * The countries that services are offered for, with the lowest price of one document there and the
+ * time it takes at that price. offers: services with all their combinations.
+ */
+export async function getDestinations(offers) {
+  const offered = offers
+    .filter(({ hasMappings }) => hasMappings)
+    .map((offer) => ({ serviceId: offer.id, mappings: validMappings(offer) }));
+  if (offered.every(({ mappings }) => mappings.length === 0)) return [];
+  const { rules, times, options } = await repository.findPricing(
+    offered.map(({ serviceId }) => serviceId),
+  );
+  const day = today();
+
+  const found = new Map();
+  for (const { serviceId, mappings } of offered) {
+    for (const { country } of mappings) {
+      if (!found.has(country.id)) found.set(country.id, { country, speeds: [] });
+    }
+    const isOfService = (row) => row.serviceId === serviceId;
+    const [ownRules, ownTimes] = [rules.filter(isOfService), times.filter(isOfService)];
+    for (const place of placesOf(mappings)) {
+      const isHere = (row) => isForPlace(row, place);
+      const rulesHere = ownRules.filter(isHere);
+      const speeds = availableOptions(options, ownTimes.filter(isHere), { ...place, serviceId });
+      for (const option of speeds.length > 0 ? speeds : [null]) {
+        found
+          .get(place.countryId)
+          .speeds.push(priceOption(rulesHere, option, { day, documentCount: 1 }));
+      }
+    }
+  }
+
+  return [...found.values()]
+    .toSorted(
+      (a, b) =>
+        a.country.sortOrder - b.country.sortOrder || a.country.name.localeCompare(b.country.name),
+    )
+    .map(({ country: { id, name, slug, isoCode, flag, image }, speeds }) => {
+      const { option, price } = cheapest(speeds);
+      return {
+        ...{ id, name, slug, isoCode, flag, image },
+        price: price.total ? { total: price.total, currency: price.currency } : null,
+        time: option && { daysMin: option.daysMin, daysMax: option.daysMax },
+      };
+    });
+}
 
 /** What customers get now, and what they would get if the draft rules were published. */
 export async function simulatePrice({ serviceId, day, ...choices }) {

@@ -23,6 +23,10 @@ export const closeness = ({ serviceId, categoryId, countryId, originCountryId, s
   (categoryId ? 16 : 0) +
   (countryId ? 8 : 0) + (cityId ? 4 : 0) + (stateId ? 2 : 0) + (originCountryId ? 1 : 0);
 
+/** Whether a row was made for this place, or for a wider one. */
+export const isForPlace = (row, place) =>
+  ['countryId', 'originCountryId', 'stateId'].every((key) => !row[key] || row[key] === place[key]);
+
 /** Most specific first. All rows must already match the customer's choices. */
 export const byCloseness = (rows) => rows.toSorted((a, b) => closeness(b) - closeness(a));
 

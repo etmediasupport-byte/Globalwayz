@@ -130,6 +130,11 @@ Three places are never mixed up:
 - Pages: `/legalization/<service>/<destination>/<country>/<state>/<city>` (the places after the
   destination are optional), `/destinations/<country>` and `/issued-in/<state>/<city>`.
 
+- **Country cards** at `/legalization` show every destination of a combination that customers can see.
+  The photo, flag, name and position come from **Countries**. The price is the lowest total for one
+  document, and the time is the one that belongs to that price (`getDestinations` in
+  `legalization.pricing.js`). Without a fixed price the card says "On request".
+
 #### FAQs, process steps, required documents and reviews
 
 Each has its own page in the menu, with search, filters, bulk actions, "Change order" and "Preview".
